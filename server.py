@@ -196,6 +196,14 @@ def save_talk(obj):
 STU_FILE = TABLES["students"]
 BACKUP_DIR = os.path.join(HERE, "备份")
 
+# 新增基础信息字段（顺序 = CSV 补列顺序 = 详情/编辑展示顺序）
+NEW_STU_COLS = ["身份证", "家庭住址", "联系人1称谓", "联系人1姓名", "联系人1电话",
+                "联系人2称谓", "联系人2姓名", "联系人2电话", "户口性质"]
+# 高敏感字段：详情默认隐藏、脱敏导出打码
+SENSITIVE_COLS = ["身份证", "家庭住址", "联系人1姓名", "联系人1电话", "联系人2姓名", "联系人2电话"]
+CONTACT_TITLES = ["父亲", "母亲", "祖父", "祖母", "外祖父", "外祖母", "兄", "姐", "其他监护人", "其他"]
+CONTACT_DEFAULT = {"联系人1称谓": "父亲", "联系人2称谓": "母亲"}
+
 EXCEL_ENUMS = {
     "毕业去向": ["考研", "保研", "留学", "就业", "考公考编", "自由职业", "暂无"],
     "去向确认状态": ["已确认", "待确认", "待排查"],
@@ -206,6 +214,9 @@ EXCEL_ENUMS = {
     "推免_资格": ["有", "无", "待补充"],
     "推免_是否放弃": ["是", "否", "待补充"],
     "风险等级": ["高", "中", "低"],
+    "联系人1称谓": CONTACT_TITLES,
+    "联系人2称谓": CONTACT_TITLES,
+    "户口性质": ["城镇", "农村"],
 }
 _MATERIAL_FIELDS = ["材料_外住审批表", "材料_安全承诺书"]
 # 已下线字段：只留在历史数据里不再使用，启动时自动从学生主表清掉（删前先备份整份 CSV）
@@ -230,6 +241,15 @@ FIELD_NOTES = {
     "待办事项": "考研/保研学生不使用此字段",
     "GPA": "数字或文本均可",
     "备注": "任意补充说明",
+    "身份证": "18 位身份证号；看板详情默认隐藏，点「查看详细信息」才显示",
+    "家庭住址": "详细家庭住址；看板详情默认隐藏",
+    "户口性质": "城镇 / 农村",
+    "联系人1称谓": "默认父亲，可下拉选择",
+    "联系人1姓名": "第一联系人姓名；看板详情默认隐藏",
+    "联系人1电话": "第一联系人电话；看板详情默认隐藏",
+    "联系人2称谓": "默认母亲，可下拉选择",
+    "联系人2姓名": "第二联系人姓名；看板详情默认隐藏",
+    "联系人2电话": "第二联系人电话；看板详情默认隐藏",
 }
 
 
@@ -278,6 +298,12 @@ def _export_width(field):
         return 14
     if field in ("手机号", "寝室号", "籍贯", "毕业去向", "去向确认状态", "GPA", "专业排名"):
         return 18
+    if field == "身份证":
+        return 24
+    if field == "家庭住址":
+        return 40
+    if field in ("联系人1称谓", "联系人1姓名", "联系人1电话", "联系人2称谓", "联系人2姓名", "联系人2电话", "户口性质"):
+        return 16
     if field in ("风险标签", "待办事项", "备注", "具体去向", "外住_地址", "外住_原因"):
         return 34
     return 22
@@ -350,6 +376,14 @@ def build_export(obj):
             return _mask_region(v, 3)
         if f == "外住_紧急联系人":
             return _mask_name(v)
+        if f == "身份证":
+            return (v[:6] + "********" + v[-4:]) if len(v) >= 10 else "***"
+        if f == "家庭住址":
+            return _mask_region(v, 2)
+        if f in ("联系人1电话", "联系人2电话"):
+            return _mask_phone(v)
+        if f in ("联系人1姓名", "联系人2姓名"):
+            return _mask_name(v)
         if f in ("备注", "待办事项"):
             t = v
             for n in names:
@@ -414,7 +448,9 @@ def build_export(obj):
         sheets.append({"name": TALKS_SHEET, "header": torder, "rows": talk_rows,
                        "widths": [twidth.get(f, 18) for f in torder]})
 
-    sheets.append({"name": "填写说明", "header": ["字段", "必填", "说明", "可选值"], "rows": notes, "widths": [22, 8, 46, 40]})
+    # 说明页只在「下载空白模板」时导出：正式导出的是数据，不需要附带填写说明
+    if blank:
+        sheets.append({"name": "填写说明", "header": ["字段", "必填", "说明", "可选值"], "rows": notes, "widths": [22, 8, 46, 40]})
     return xlsx_io.write_xlsx(sheets), fname, len(out_rows)
 
 
@@ -798,6 +834,9 @@ def add_student(obj):
             row[idx[k]] = str(v).strip()
     row[idx["学号"]] = sid
     row[idx["姓名"]] = name
+    for c, v in CONTACT_DEFAULT.items():
+        if c in idx and not str(row[idx[c]]).strip():
+            row[idx[c]] = v
     if "最后更新时间" in idx:
         row[idx["最后更新时间"]] = datetime.datetime.now().strftime("%Y-%m-%d")
     body.append(row)
@@ -1669,6 +1708,9 @@ def start_server(port=PORT):
     """
     if port_in_use(port):
         return None
+    # 桌面窗口外壳（exe）走的是 start_server() 而不是 main()，所以迁移必须放在这里：
+    # 老数据升级 / 安装包覆盖后若缺列，编辑保存与导出都会找不到字段。只追加列、幂等。
+    ensure_student_columns()
     httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     import threading
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -1708,6 +1750,45 @@ def cleanup_retired_columns():
         print("[清理] 失败（不影响启动）：%s" % str(e)[:120])
 
 
+def ensure_student_columns():
+    """学生主表缺少新增基础信息列时自动补齐（先备份整份 CSV）。
+
+    老数据升级 / 安装包覆盖后都会走这里；只追加列，绝不改动任何已有单元格。
+    幂等：列齐了就什么都不做。
+    """
+    import shutil, time
+    path = os.path.join(DATA, STU_FILE)
+    if not os.path.exists(path):
+        return
+    try:
+        with open(path, encoding="utf-8-sig", newline="") as f:
+            rows = list(csv.reader(f))
+        if not rows:
+            return
+        header = rows[0]
+        missing = [c for c in NEW_STU_COLS if c not in header]
+        if not missing:
+            return
+        os.makedirs(BACKUP_DIR, exist_ok=True)
+        ts = time.strftime("%Y%m%d-%H%M%S")
+        bak = os.path.join(BACKUP_DIR, "01_学生主表_补列前_%s.csv" % ts)
+        shutil.copy2(path, bak)
+        add_at = {c: len(header) + i for i, c in enumerate(missing)}
+        rows[0] = header + missing
+        for r in rows[1:]:
+            while len(r) < len(rows[0]):
+                r.append("")
+            for c in missing:
+                if c in CONTACT_DEFAULT and not str(r[add_at[c]]).strip():
+                    r[add_at[c]] = CONTACT_DEFAULT[c]
+        with open(path, "w", encoding="utf-8-sig", newline="") as f:
+            csv.writer(f).writerows(rows)
+        print("[迁移] 学生主表已补充字段：%s" % "、".join(missing))
+        print("[迁移] 原 CSV 已备份到：%s" % bak)
+    except Exception as e:
+        print("[迁移] 失败（不影响启动）：%s" % str(e)[:120])
+
+
 def main():
     url = "http://127.0.0.1:%d/dashboard.html" % PORT
 
@@ -1719,6 +1800,7 @@ def main():
         return
 
     cleanup_retired_columns()
+    ensure_student_columns()
 
     print("=" * 58)
     print("  辅导员工作台 - 编辑模式")

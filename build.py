@@ -62,7 +62,8 @@ def mask_addr(a):
     return m.group(1) if m else (a[:6] + "…" if a else "")
 
 
-HIDE_COLS = set()  # 证件/父母电话/QQ/微信未进入主表；手机号/地址/紧急联系人按规则模糊化
+# 新增的高敏感字段：脱敏外发版里整列清空（列保留，值不带出），避免分享时残留证件号/家庭住址/联系人电话
+HIDE_COLS = {"身份证", "家庭住址", "联系人1姓名", "联系人1电话", "联系人2姓名", "联系人2电话"}
 
 
 def build_masked_students(students):
@@ -70,7 +71,9 @@ def build_masked_students(students):
     for x in students:
         y = {}
         for k, v in x.items():
-            if k == "学号":
+            if k in HIDE_COLS:
+                y[k] = ""
+            elif k == "学号":
                 y[k] = mask_sid(v)
             elif k == "姓名":
                 y[k] = mask_name(v)

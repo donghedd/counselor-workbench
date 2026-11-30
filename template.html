@@ -138,6 +138,21 @@ th.sortable{cursor:pointer;user-select:none}th.sortable:hover{color:var(--blue)}
 .filters{display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap;align-items:center}
 .filters select,.filters input{padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--txt);font-size:13px;outline:none;transition:border-color .15s,box-shadow .15s}
 .filters select:focus,.filters input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(42,91,215,.12)}
+/* 多选筛选下拉 */
+.filters .msel{position:relative}
+.filters .msel-btn{padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--txt);font-size:13px;outline:none;cursor:pointer;white-space:nowrap;min-width:112px;text-align:left}
+.filters .msel-btn:hover{border-color:var(--blue)}
+.filters .msel-btn .n{color:var(--blue);font-weight:700}
+.filters .msel-pop{position:absolute;z-index:80;top:calc(100% + 4px);left:0;min-width:196px;max-height:290px;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:9px;box-shadow:0 8px 26px rgba(28,42,72,.16);padding:8px 10px}
+.filters .msel-pop label{display:flex;align-items:center;gap:7px;font-size:13px;padding:4px 2px;cursor:pointer;white-space:nowrap}
+.filters .msel-pop input[type=checkbox]{padding:0;border:0;box-shadow:none;width:auto;accent-color:var(--blue)}
+.filters .msel-tools{display:flex;gap:14px;border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:5px}
+.filters .msel-tools a{color:var(--blue);cursor:pointer;font-size:12px}
+.filters .msel-tools a:hover{text-decoration:underline}
+/* 详情弹窗：敏感详细信息（默认隐藏） */
+.sens-box{margin:12px 0 4px;padding:10px 12px;border:1px dashed var(--line);border-radius:9px;background:#fbfcfe}
+.sens-box h4{margin:0 0 6px;font-size:13px;color:var(--txt)}
+.sens-box .tip{margin:0 0 8px;font-size:12px;color:#b47b12;line-height:1.6}
 .empty{color:var(--sub);background:#fafbfd;border:1px dashed #d9dfe9;border-radius:10px;padding:16px;text-align:center}
 /* ---------- 警示类型多选按钮 ---------- */
 .ac-seg{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
@@ -615,10 +630,10 @@ nav .tab.active + .subnav{display:flex}
           <div class="panel">
             <div class="filters">
               <input id="f-q" placeholder="姓名/学号" style="width:140px">
-              <select id="f-class"><option value="">全部班级</option></select>
-              <select id="f-depart"><option value="">全部去向</option></select>
-              <select id="f-risk"><option value="">全部风险</option><option>有风险</option><option>无风险</option></select>
-              <select id="f-confirm"><option value="">全部确认状态</option></select>
+              <div class="msel" id="ms-class"></div>
+              <div class="msel" id="ms-depart"></div>
+              <div class="msel" id="ms-risk"></div>
+              <div class="msel" id="ms-confirm"></div>
               <select id="f-sort" title="排序方式（列表/照片按它排，胶囊按它分组）" onchange="setAllSort(this.value)">
                 <option value="class">按班级</option><option value="room">按寝室</option></select>
               <span class="small" id="f-count"></span>
@@ -734,7 +749,12 @@ const ENUM_SEL = {"毕业去向":["考研","保研","留学","就业","考公考
                   "外住_安全告知":["已完成","未完成","待补充"],
                   "升学_材料齐全":["齐全","缺失","待补充"],
                   "升学_结果状态":["已确认","待确认","拟录取","未通过","待补充"],
-                  "材料状态":["齐全","缺失","待补充"]};
+                  "材料状态":["齐全","缺失","待补充"],
+                  "联系人1称谓":["父亲","母亲","祖父","祖母","外祖父","外祖母","兄","姐","其他监护人","其他"],
+                  "联系人2称谓":["父亲","母亲","祖父","祖母","外祖父","外祖母","兄","姐","其他监护人","其他"],
+                  "户口性质":["城镇","农村"]};
+/* 编辑卡里称谓为空时的默认值（数据迁移 / 新增学生时已写入，这里只做兜底） */
+const CONTACT_DEFAULT={"联系人1称谓":"父亲","联系人2称谓":"母亲"};
 const edits={};TABLE_KEYS.forEach(k=>edits[k]={});
 function editCount(){return Object.values(edits).reduce((a,m)=>a+Object.values(m).reduce((b,x)=>b+Object.keys(x).length,0),0)}
 function refreshSaveBar(){
@@ -2383,7 +2403,50 @@ async function genThumbs(){
   try{await fetch("/api/rebuild",{method:"POST"})}catch(e){}
   location.reload();
 }
-classes.forEach(c=>$("#f-class").insertAdjacentHTML("beforeend",'<option>'+esc(c)+'</option>'));
+/* ---------- 多选筛选器（班级 / 去向 / 风险 / 确认状态） ----------
+   四个原单选下拉全部改为可多选：勾选集合为空 = 不限；导出弹窗的「当前筛选结果」共用同一套状态。 */
+const MF={};
+function mfInit(id,label,opts){
+  MF[id]={label:label,opts:opts.slice(),sel:new Set()};
+  const el=$("#"+id);
+  el.innerHTML='<button type="button" class="msel-btn"></button><div class="msel-pop" style="display:none"></div>';
+  el.querySelector(".msel-btn").onclick=e=>{
+    e.stopPropagation();
+    const pop=el.querySelector(".msel-pop"),open=pop.style.display!=="none";
+    $$(".msel-pop").forEach(p=>p.style.display="none");
+    if(!open)pop.style.display="block";
+  };
+  mfRender(id);
+}
+function mfRender(id){
+  const m=MF[id],el=$("#"+id);
+  const btn=el.querySelector(".msel-btn"),pop=el.querySelector(".msel-pop");
+  btn.innerHTML=esc(m.label)+(m.sel.size?' <span class="n">'+m.sel.size+'</span>':'')+' ▾';
+  pop.innerHTML='<div class="msel-tools"><a data-act="all">全选</a><a data-act="none">清空</a></div>'+
+    m.opts.map(o=>'<label><input type="checkbox" value="'+esc(o)+'"'+(m.sel.has(o)?' checked':'')+'>'+esc(o)+'</label>').join("");
+  pop.querySelectorAll("a[data-act]").forEach(a=>a.onclick=e=>{
+    e.stopPropagation();
+    if(a.dataset.act==="all")m.opts.forEach(o=>m.sel.add(o));else m.sel.clear();
+    mfRender(id);mfChange();
+  });
+  pop.querySelectorAll('input[type=checkbox]').forEach(c=>c.onchange=()=>{
+    if(c.checked)m.sel.add(c.value);else m.sel.delete(c.value);
+    mfRender(id);mfChange();
+  });
+}
+function mfVals(id){const m=MF[id];return m?Array.from(m.sel):[]}
+function mfHit(vals,v){return !vals.length||vals.indexOf(String(v==null?"":v).trim())>=0}
+function mfChange(){
+  ["stu-all","stu-photo","stu-pill"].forEach(pgReset);
+  renderMain();
+}
+document.addEventListener("click",e=>{
+  if(!(e.target.closest&&e.target.closest(".msel")))$$(".msel-pop").forEach(p=>p.style.display="none");
+});
+mfInit("ms-class","全部班级",classes);
+mfInit("ms-depart","全部去向",DESTS);
+mfInit("ms-risk","全部风险",["有风险","无风险"]);
+mfInit("ms-confirm","全部确认状态",["已确认","待确认","待排查"]);
 renderChips();renderCat();
 if(!anyPhoto()){$$("#p-grad .seg").forEach(b=>{if(b.dataset.view==="photo")b.style.display="none"})}
 /* 外住看板：点行看详情，编辑模式下可直接跳到编辑 */
@@ -2447,9 +2510,18 @@ function allSorted(rows){
   else out.sort((a,b)=>clsCmp(a["班级"],b["班级"])||String(a["姓名"]).localeCompare(String(b["姓名"]),"zh"));
   return out;
 }
+/* 全部学生筛选条件：列表 / 照片 / 胶囊 / 导出「当前筛选结果」共用 */
+function filterStudents(){
+  const q=$("#f-q").value.trim(),cs=mfVals("ms-class"),ds=mfVals("ms-depart"),rks=mfVals("ms-risk"),cfs=mfVals("ms-confirm");
+  return S.filter(x=>{
+    const risk=!!String(x["风险标签"]||"").trim();
+    return (!q||String(x["姓名"]||"").includes(q)||String(x["学号"]||"").includes(q))
+      &&mfHit(cs,x["班级"])&&mfHit(ds,x["毕业去向"])&&mfHit(cfs,x["去向确认状态"])
+      &&(!rks.length||rks.some(r=>r==="有风险"?risk:!risk));
+  });
+}
 function renderMain(){
-  const q=$("#f-q").value.trim(),c=$("#f-class").value,d=$("#f-depart").value,rk=$("#f-risk").value,cf=$("#f-confirm").value;
-  let rows=S.filter(x=>(!q||x["姓名"].includes(q)||x["学号"].includes(q))&&(!c||x["班级"]===c)&&(!d||x["毕业去向"]===d)&&(!cf||x["去向确认状态"]===cf)&&(!rk||(rk==="有风险"?!!x["风险标签"].trim():!x["风险标签"].trim())));
+  let rows=filterStudents();
   const total=rows.length;
   $("#f-count").textContent=total+" 人";
   syncAllSegs();
@@ -2480,10 +2552,7 @@ PG_DRAW["stu-photo"]=()=>renderMain();
 PG_DRAW["stu-pill"]=()=>renderMain();
 $$("#gv-all .seg").forEach(b=>{if(b.dataset.aview)b.onclick=()=>setAllView(b.dataset.aview)});
 try{const sv=localStorage.getItem("wb.allsort");if(sv==="room"||sv==="class")allSort=sv}catch(e){}
-["#f-q","#f-class","#f-depart","#f-risk","#f-confirm"].forEach(s=>$(s).addEventListener("input",()=>{["stu-all","stu-photo","stu-pill"].forEach(pgReset);renderMain()}));
-["#f-class","#f-confirm"].forEach(s=>$(s).addEventListener("change",()=>{["stu-all","stu-photo","stu-pill"].forEach(pgReset);renderMain()}));
-DESTS.forEach(v=>$("#f-depart").insertAdjacentHTML("beforeend",'<option>'+v+'</option>'));
-["已确认","待确认","待排查"].forEach(v=>$("#f-confirm").insertAdjacentHTML("beforeend",'<option>'+v+'</option>'));
+$("#f-q").addEventListener("input",mfChange);
 renderMain();
 /* 分类判断：升学(考研/保研等)与就业(签约/求职等)，详情卡和编辑卡按类显示字段，避免互相混入 */
 function isShengxue(x){return ["考研","保研","留学"].includes(x["毕业去向"])}
@@ -2514,7 +2583,19 @@ async function setStudyYear(sid,sel){
     renderAcademic();
   }catch(e){sel.disabled=false;alert("保存失败："+e.message)}
 }
+/* 详情弹窗：高敏感字段默认隐藏，点标题行「查看详细信息」才展开。
+   每次打开详情都重置为隐藏，避免上一位学生的敏感信息一直留在屏幕上。 */
+/* 与 server.py / build.py 的脱敏字段保持一致：称谓不敏感，常显；证件号、住址、联系人姓名电话才隐藏 */
+const SENSITIVE_FIELDS=["身份证","家庭住址","联系人1姓名","联系人1电话","联系人2姓名","联系人2电话"];
+let showSensitive=false;
+function toggleSensitive(){
+  showSensitive=!showSensitive;
+  const box=$("#sens-box"),btn=$("#sens-btn");
+  if(box)box.style.display=showSensitive?"block":"none";
+  if(btn)btn.textContent=showSensitive?"隐藏详细信息":"查看详细信息";
+}
 function stuDetail(sid){
+  showSensitive=false;
   const x=S.find(s=>s["学号"]===sid);if(!x)return;
   const td=T.filter(r=>r["对象"].includes(x["姓名"])||r["对象"].includes(sid));
   const kv=k=>{
@@ -2525,7 +2606,7 @@ function stuDetail(sid){
   };
   const psrc=photoSrc(x["学号"]);
   const pic=psrc?'<img class="mphoto" src="'+psrc+'" alt="'+esc(x["姓名"])+'" loading="lazy" onerror="imgRetry(this)">':'';
-  let kvFields=["学号","性别","专业","政治面貌","手机号","寝室号","GPA","专业排名","毕业去向"];
+  let kvFields=["学号","性别","专业","政治面貌","手机号","户口性质","联系人1称谓","联系人2称谓","寝室号","GPA","专业排名","毕业去向"];
   ["职务","性格","特长"].forEach(f=>{if(String(x[f]||"").trim())kvFields.splice(kvFields.indexOf("毕业去向"),0,f)});
   if(isShengxue(x))kvFields=kvFields.concat(["升学_报考学校","升学_结果状态"]);
   else if(x["毕业去向"]==="自由职业")kvFields=kvFields.concat(["具体去向"]);
@@ -2539,8 +2620,13 @@ function stuDetail(sid){
     '<div id="wz-detail" style="display:none;margin-top:8px"><div class="kv">'+["外住_类型","外住_原因","外住_起止日期","外住_审批状态","外住_安全告知","外住_紧急联系人","外住_地址"].map(kv).join("")+'</div></div>':"";
   /* 在校学年紧跟学号显示，可下拉修改（休学/降级后按实际年级判定警示） */
   const kvHtml=kvFields.map(k=>kv(k)+(k==="学号"?studyYearKv(x):"")).join("");
-  $("#mbody").innerHTML='<span class="close" onclick="closeModal()">✕</span><h3>'+esc(x["姓名"])+' · '+esc(x["班级"])+(x._wz?' <span class="tag" style="background:var(--yellow-bg);color:var(--yellow)">外住</span>':'')+(x._room?' <span class="tag tgr">'+esc(x._room)+'</span>':'')+(EDIT?' <button class="btn danger" style="float:right;margin-left:10px" onclick="deleteStudent(\''+x["学号"]+'\',\''+esc(x["姓名"])+'\')">删除学生</button><button class="btn" style="float:right;margin-left:10px" onclick="editStudent(\''+x["学号"]+'\')">编辑此学生</button>':'')+'</h3>'+pic+
-  '<div class="kv">'+kvHtml+'</div>'+wzBlock+acBlock(sid)+talkBlock(sid)+
+  /* 高敏感详细信息：平时隐藏，点标题行「查看详细信息」才展开 */
+  const sensBlock='<div class="sens-box" id="sens-box" style="display:none">'+
+    '<h4>详细信息 · 家庭与联系人</h4>'+
+    '<p class="tip">身份证、家庭住址、紧急联系人信息属于高敏感信息，平时默认隐藏；确认需要查看时再点标题行「查看详细信息」展开，关闭弹窗后自动收起。</p>'+
+    '<div class="kv">'+SENSITIVE_FIELDS.map(kv).join("")+'</div></div>';
+  $("#mbody").innerHTML='<span class="close" onclick="closeModal()">✕</span><h3>'+esc(x["姓名"])+' · '+esc(x["班级"])+(x._wz?' <span class="tag" style="background:var(--yellow-bg);color:var(--yellow)">外住</span>':'')+(x._room?' <span class="tag tgr">'+esc(x._room)+'</span>':'')+(EDIT?' <button class="btn danger" style="float:right;margin-left:10px" onclick="deleteStudent(\''+x["学号"]+'\',\''+esc(x["姓名"])+'\')">删除学生</button><button class="btn" style="float:right;margin-left:10px" onclick="editStudent(\''+x["学号"]+'\')">编辑此学生</button>':'')+' <button class="btn" id="sens-btn" style="float:right;margin-left:10px" onclick="toggleSensitive()">查看详细信息</button>'+'</h3>'+pic+
+  '<div class="kv">'+kvHtml+'</div>'+sensBlock+wzBlock+acBlock(sid)+talkBlock(sid)+
   (td.length?'<h3 style="margin-top:12px">相关待办</h3>'+td.map(t=>'<p>'+tag(t["风险等级"])+' '+esc(t["事项"])+'</p>').join(""):'');
   $("#mmask").style.display="block";
 }
@@ -2614,10 +2700,14 @@ function editStudent(sid){
         ["1","2","3","4","5","6"].map(o=>'<option'+(o===cur?' selected':'')+'>'+o+'</option>').join("")+
         '</select></div>';
     }
-    if(ENUM_SEL[f])return '<div class="k">'+esc(f)+'</div><div><select class="mv" data-f="'+esc(f)+'">'+[""].concat(ENUM_SEL[f]).map(o=>'<option'+((x[f]||"")===o?' selected':'')+'>'+esc(o||"(空)")+'</option>').join("")+'</select></div>';
+    if(ENUM_SEL[f]){
+      /* 联系人称谓为空时兜底显示默认值（父亲 / 母亲），数据迁移时也已写入 */
+      const cur=String(x[f]||"").trim()||CONTACT_DEFAULT[f]||"";
+      return '<div class="k">'+esc(f)+'</div><div><select class="mv" data-f="'+esc(f)+'">'+[""].concat(ENUM_SEL[f]).map(o=>'<option'+(cur===o?' selected':'')+'>'+esc(o||"(空)")+'</option>').join("")+'</select></div>';
+    }
     return '<div class="k">'+esc(f)+'</div><div><input class="mv" data-f="'+esc(f)+'" value="'+esc(x[f]||"")+'"></div>';
   };
-  const base=["姓名","性别","专业","班级","在校学年","手机号","寝室号","籍贯","政治面貌","职务","性格","特长","毕业去向","去向确认状态"];
+  const base=["姓名","性别","专业","班级","在校学年","手机号","身份证","家庭住址","户口性质","联系人1称谓","联系人1姓名","联系人1电话","联系人2称谓","联系人2姓名","联系人2电话","寝室号","籍贯","政治面貌","职务","性格","特长","毕业去向","去向确认状态"];
   /* 字段按毕业去向精简：
      考研/保研/留学 → 报考学校、报考结果（复试面试时间/材料齐全/录取通知已删）
      就业/考公考编 → 单位名称、地区、三方合同状态（岗位/签约日期/三方协议/劳动合同已删）
@@ -2709,7 +2799,7 @@ async function exportMaskedCSV(){
    顺序即弹窗里的排列：按行填充 → 左1/右1、左2/右2 …
    sheet:2 表示该组属于第 2 个工作表（谈话记录），其勾选走 talkFields，不混进学生主表列 */
 const EXCEL_GROUPS=[
- {t:"基础信息",f:["学号","姓名","性别","专业","班级","在校学年","手机号","寝室号","籍贯","政治面貌","辅导员","职务","性格","特长"],lock:["学号","姓名"]},
+ {t:"基础信息",f:["学号","姓名","性别","专业","班级","在校学年","手机号","寝室号","籍贯","政治面貌","辅导员","职务","性格","特长","户口性质","联系人1称谓","联系人2称谓","身份证","家庭住址","联系人1姓名","联系人1电话","联系人2姓名","联系人2电话"],lock:["学号","姓名"]},
  {t:"日常",f:["毕业去向","去向确认状态","风险标签","待办事项","下次跟进日期"]},
  {t:"升学（考研 / 保研）",f:["升学_报考学校","升学_结果状态","升学_复试面试时间","升学_材料齐全"]},
  {t:"就业 / 自由职业",f:["就业_单位名称","就业_岗位","就业_地区","就业_签约日期","就业_三方合同状态","具体去向"]},
@@ -2725,11 +2815,10 @@ const XLS_TALK_COLS=["学号","姓名","谈话时间","谈话方式","谈话内�
 /* 自动维护的列不列进可选清单 */
 const XLS_SKIP_COLS=["最后更新时间"];
 /* 「常用」集合：去掉当前已不展示/极少用的字段 */
-const XLS_COMMON_SKIP=["推免_资格","推免_排名","推免_公示状态","推免_录取学校","推免_是否放弃","推免_材料状态","就业_岗位","就业_签约日期","升学_复试面试时间","升学_材料齐全"];
-function filteredRows(){
-  const q=$("#f-q").value.trim(),c=$("#f-class").value,d=$("#f-depart").value,rk=$("#f-risk").value,cf=$("#f-confirm").value;
-  return S.filter(x=>(!q||x["姓名"].includes(q)||x["学号"].includes(q))&&(!c||x["班级"]===c)&&(!d||x["毕业去向"]===d)&&(!cf||x["去向确认状态"]===cf)&&(!rk||(rk==="有风险"?!!String(x["风险标签"]||"").trim():!String(x["风险标签"]||"").trim())));
-}
+const XLS_COMMON_SKIP=["推免_资格","推免_排名","推免_公示状态","推免_录取学校","推免_是否放弃","推免_材料状态","就业_岗位","就业_签约日期","升学_复试面试时间","升学_材料齐全",
+  /* 高敏感字段：点「常用」时不自动勾选，避免顺手导出证件号 / 住址 / 联系人电话 */
+  "身份证","家庭住址","联系人1姓名","联系人1电话","联系人2姓名","联系人2电话"];
+function filteredRows(){return filterStudents()}
 function xlsSetAll(on,commonOnly){
   $$("#mbody .xp-f, #mbody .xp-t").forEach(c=>{if(c.disabled)return;c.checked=on&&(!commonOnly||XLS_COMMON_SKIP.indexOf(c.value)<0)});
 }
@@ -3079,7 +3168,7 @@ function openAddStudent(){
 }
 async function submitAddStudent(){
   const g=id=>{const el=document.getElementById(id);return el?el.value.trim():""};
-  const rec={"学号":g("ad-sid"),"姓名":g("ad-name"),"性别":g("ad-sex"),"专业":g("ad-major"),"班级":g("ad-class"),"寝室号":g("ad-room"),"手机号":g("ad-phone"),"政治面貌":g("ad-pol"),"毕业去向":g("ad-dest")||"暂无","职务":g("ad-duties")};
+  const rec={"学号":g("ad-sid"),"姓名":g("ad-name"),"性别":g("ad-sex"),"专业":g("ad-major"),"班级":g("ad-class"),"寝室号":g("ad-room"),"手机号":g("ad-phone"),"政治面貌":g("ad-pol"),"毕业去向":g("ad-dest")||"暂无","职务":g("ad-duties"),"联系人1称谓":"父亲","联系人2称谓":"母亲"};
   if(!/^\d{6,}$/.test(rec["学号"])){showToast("学号必须为 6 位以上数字",true);return}
   if(!rec["姓名"]){showToast("姓名必填",true);return}
   try{
