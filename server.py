@@ -197,12 +197,17 @@ STU_FILE = TABLES["students"]
 BACKUP_DIR = os.path.join(HERE, "备份")
 
 # 新增基础信息字段（顺序 = CSV 补列顺序 = 详情/编辑展示顺序）
+# 「外住审批」由 外住_安全告知 / 材料_外住审批表 / 材料_安全承诺书 三列合并而来
 NEW_STU_COLS = ["身份证", "家庭住址", "联系人1称谓", "联系人1姓名", "联系人1电话",
-                "联系人2称谓", "联系人2姓名", "联系人2电话", "户口性质"]
+                "联系人2称谓", "联系人2姓名", "联系人2电话", "户口性质", "外住审批"]
 # 高敏感字段：详情默认隐藏、脱敏导出打码
 SENSITIVE_COLS = ["身份证", "家庭住址", "联系人1姓名", "联系人1电话", "联系人2姓名", "联系人2电话"]
 CONTACT_TITLES = ["父亲", "母亲", "祖父", "祖母", "外祖父", "外祖母", "兄", "姐", "其他监护人", "其他"]
 CONTACT_DEFAULT = {"联系人1称谓": "父亲", "联系人2称谓": "母亲"}
+# 外住三个旧列合并成「外住审批」：任一旧列显示齐全/已完成就记为已审批，否则未申请
+WZ_APPROVAL_OLD = ["外住_安全告知", "材料_外住审批表", "材料_安全承诺书"]
+WZ_APPROVAL_OK = ("齐全", "已完成", "已通过", "已审批", "是")
+WZ_APPROVAL_ENUM = ["已审批", "未申请"]
 
 EXCEL_ENUMS = {
     "毕业去向": ["考研", "保研", "留学", "就业", "考公考编", "自由职业", "暂无"],
@@ -210,7 +215,7 @@ EXCEL_ENUMS = {
     "升学_结果状态": ["已确认", "待确认", "拟录取", "未通过", "待补充"],
     "升学_材料齐全": ["齐全", "缺失", "待补充"],
     "外住_审批状态": ["已通过", "已退回", "申请中", "已审批", "已到期", "已过期"],
-    "外住_安全告知": ["已完成", "未完成", "待补充"],
+    "外住审批": WZ_APPROVAL_ENUM,
     "推免_资格": ["有", "无", "待补充"],
     "推免_是否放弃": ["是", "否", "待补充"],
     "风险等级": ["高", "中", "低"],
@@ -218,9 +223,10 @@ EXCEL_ENUMS = {
     "联系人2称谓": CONTACT_TITLES,
     "户口性质": ["城镇", "农村"],
 }
-_MATERIAL_FIELDS = ["材料_外住审批表", "材料_安全承诺书"]
+_MATERIAL_FIELDS = []  # 原「材料_外住审批表 / 材料_安全承诺书」已合并进「外住审批」
 # 已下线字段：只留在历史数据里不再使用，启动时自动从学生主表清掉（删前先备份整份 CSV）
-RETIRED_COLS = ["毕业意向(问卷)", "材料_三方协议", "材料_劳动合同", "材料_录取通知"]
+RETIRED_COLS = ["毕业意向(问卷)", "材料_三方协议", "材料_劳动合同", "材料_录取通知",
+                "下次跟进日期", "最后更新时间"] + WZ_APPROVAL_OLD
 
 FIELD_NOTES = {
     "学号": "必填，用于匹配学生；表中没有该学号则按新增处理",
@@ -250,6 +256,7 @@ FIELD_NOTES = {
     "联系人2称谓": "默认母亲，可下拉选择",
     "联系人2姓名": "第二联系人姓名；看板详情默认隐藏",
     "联系人2电话": "第二联系人电话；看板详情默认隐藏",
+    "外住审批": "外住审批材料是否齐备；已审批 / 未申请",
 }
 
 
@@ -302,7 +309,7 @@ def _export_width(field):
         return 24
     if field == "家庭住址":
         return 40
-    if field in ("联系人1称谓", "联系人1姓名", "联系人1电话", "联系人2称谓", "联系人2姓名", "联系人2电话", "户口性质"):
+    if field in ("联系人1称谓", "联系人1姓名", "联系人1电话", "联系人2称谓", "联系人2姓名", "联系人2电话", "户口性质", "外住审批"):
         return 16
     if field in ("风险标签", "待办事项", "备注", "具体去向", "外住_地址", "外住_原因"):
         return 34
@@ -837,8 +844,6 @@ def add_student(obj):
     for c, v in CONTACT_DEFAULT.items():
         if c in idx and not str(row[idx[c]]).strip():
             row[idx[c]] = v
-    if "最后更新时间" in idx:
-        row[idx["最后更新时间"]] = datetime.datetime.now().strftime("%Y-%m-%d")
     body.append(row)
     _backup_file(os.path.join(DATA, STU_FILE))
     _write_table(STU_FILE, header, body)
@@ -1709,84 +1714,88 @@ def start_server(port=PORT):
     if port_in_use(port):
         return None
     # 桌面窗口外壳（exe）走的是 start_server() 而不是 main()，所以迁移必须放在这里：
-    # 老数据升级 / 安装包覆盖后若缺列，编辑保存与导出都会找不到字段。只追加列、幂等。
-    ensure_student_columns()
+    # 老数据升级 / 安装包覆盖后自动补列、删下线列、合并外住审批（幂等）。
+    run_migration()
     httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     import threading
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return httpd
 
 
-def cleanup_retired_columns():
-    """把已下线的列从学生主表 CSV 里清掉。
+def migrate_student_table():
+    """学生主表结构迁移（启动时自动执行，幂等，返回是否发生变化）。
 
-    之前只是把这些字段的编辑入口下掉了，CSV 列一直还在，导出清单里会漏出来。
-    现在启动时统一清理：发现表头里有下线列就先把整份 CSV 备份到「备份」目录，再重写。
-    幂等：没有下线列时什么都不做。
+    一次做完三件事，顺序很重要：
+      1) 外住_安全告知 / 材料_外住审批表 / 材料_安全承诺书 三列合并为「外住审批」
+         （必须在删旧列之前取值，任一旧列为齐全/已完成即记「已审批」）
+      2) 补充新增基础信息列（联系人称谓写默认父亲 / 母亲）
+      3) 删除所有已下线列：退役材料列、下次跟进日期、最后更新时间、三个外住旧列
+    有变化才落盘，落盘前先把整份 CSV 备份到「备份」目录。
     """
     import shutil, time
     path = os.path.join(DATA, STU_FILE)
     if not os.path.exists(path):
-        return
+        return False
     try:
         with open(path, encoding="utf-8-sig", newline="") as f:
             rows = list(csv.reader(f))
         if not rows:
-            return
-        hit = [c for c in RETIRED_COLS if c in rows[0]]
-        if not hit:
-            return
+            return False
+        header = rows[0]
+        idx = {h: i for i, h in enumerate(header)}
+        has_approval = "外住审批" in idx
+        add_cols = [c for c in NEW_STU_COLS if c not in idx]
+        drop_cols = [c for c in RETIRED_COLS if c in idx]
+        if not add_cols and not drop_cols:
+            return False
+
+        # 合并「外住审批」：必须在删除旧列之前取到值
+        approval = []
+        if not has_approval:
+            for r in rows[1:]:
+                vals = []
+                for c in WZ_APPROVAL_OLD:
+                    i = idx.get(c)
+                    vals.append(str(r[i]).strip() if i is not None and i < len(r) else "")
+                approval.append("已审批" if any(v in WZ_APPROVAL_OK for v in vals) else "未申请")
+
+        keep = [i for i, h in enumerate(header) if h not in set(drop_cols)]
+        new_header = [header[i] for i in keep] + add_cols
+        out = [new_header]
+        for n, r in enumerate(rows[1:]):
+            base = [r[i] if i < len(r) else "" for i in keep]
+            for c in add_cols:
+                if c == "外住审批":
+                    base.append("" if has_approval else approval[n])
+                elif c in CONTACT_DEFAULT:
+                    base.append(CONTACT_DEFAULT[c])
+                else:
+                    base.append("")
+            out.append(base)
+
         os.makedirs(BACKUP_DIR, exist_ok=True)
         ts = time.strftime("%Y%m%d-%H%M%S")
-        bak = os.path.join(BACKUP_DIR, "01_学生主表_清理字段前_%s.csv" % ts)
+        bak = os.path.join(BACKUP_DIR, "01_学生主表_结构迁移前_%s.csv" % ts)
         shutil.copy2(path, bak)
-        drop = [rows[0].index(c) for c in hit]
-        out = [[c for i, c in enumerate(r) if i not in drop] for r in rows]
         with open(path, "w", encoding="utf-8-sig", newline="") as f:
             csv.writer(f).writerows(out)
-        print("[清理] 已从学生主表移除下线字段：%s" % "、".join(hit))
-        print("[清理] 原 CSV 已备份到：%s" % bak)
-    except Exception as e:
-        print("[清理] 失败（不影响启动）：%s" % str(e)[:120])
-
-
-def ensure_student_columns():
-    """学生主表缺少新增基础信息列时自动补齐（先备份整份 CSV）。
-
-    老数据升级 / 安装包覆盖后都会走这里；只追加列，绝不改动任何已有单元格。
-    幂等：列齐了就什么都不做。
-    """
-    import shutil, time
-    path = os.path.join(DATA, STU_FILE)
-    if not os.path.exists(path):
-        return
-    try:
-        with open(path, encoding="utf-8-sig", newline="") as f:
-            rows = list(csv.reader(f))
-        if not rows:
-            return
-        header = rows[0]
-        missing = [c for c in NEW_STU_COLS if c not in header]
-        if not missing:
-            return
-        os.makedirs(BACKUP_DIR, exist_ok=True)
-        ts = time.strftime("%Y%m%d-%H%M%S")
-        bak = os.path.join(BACKUP_DIR, "01_学生主表_补列前_%s.csv" % ts)
-        shutil.copy2(path, bak)
-        add_at = {c: len(header) + i for i, c in enumerate(missing)}
-        rows[0] = header + missing
-        for r in rows[1:]:
-            while len(r) < len(rows[0]):
-                r.append("")
-            for c in missing:
-                if c in CONTACT_DEFAULT and not str(r[add_at[c]]).strip():
-                    r[add_at[c]] = CONTACT_DEFAULT[c]
-        with open(path, "w", encoding="utf-8-sig", newline="") as f:
-            csv.writer(f).writerows(rows)
-        print("[迁移] 学生主表已补充字段：%s" % "、".join(missing))
+        print("[迁移] 新增列：%s" % ("、".join(add_cols) or "无"))
+        print("[迁移] 移除列：%s" % ("、".join(drop_cols) or "无"))
         print("[迁移] 原 CSV 已备份到：%s" % bak)
+        return True
     except Exception as e:
         print("[迁移] 失败（不影响启动）：%s" % str(e)[:120])
+        return False
+
+
+def run_migration():
+    """启动时跑一次结构迁移；结构真的变了就立刻重建看板，避免页面里还留着旧字段。"""
+    if not migrate_student_table():
+        return
+    try:
+        rebuild_dashboard()
+    except Exception as e:
+        print("[迁移] 重建看板失败（不影响启动）：%s" % str(e)[:120])
 
 
 def main():
@@ -1799,8 +1808,7 @@ def main():
         print("本窗口可以直接关闭（不会影响已在运行的服务）。")
         return
 
-    cleanup_retired_columns()
-    ensure_student_columns()
+    run_migration()
 
     print("=" * 58)
     print("  辅导员工作台 - 编辑模式")

@@ -109,6 +109,16 @@ main{padding:22px 26px;max-width:1440px;width:100%;margin:0 auto}
 .xls-g .gt .gt-sub{font-weight:400;color:#a9b3c2;margin-left:8px;font-size:11px}
 .xls-g label{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;margin:2px 10px 2px 0;cursor:pointer;white-space:nowrap}
 .xls-g input,.xls-opts input{accent-color:var(--blue)}
+/* 基础信息字段最多：独占整行横铺，复选框按列对齐；其余分组仍两列 */
+.xls-grid>.xls-g.wide{grid-column:1/-1}
+.xls-fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:2px 12px}
+.xls-fields label{margin:2px 0}
+@media(max-width:900px){.xls-grid>.xls-g.wide{grid-column:auto}}
+/* 外住起止日期：起始 / 结束两个日期选择器 */
+.wz-range{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wz-range input[type=date]{padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--txt);font-size:13px;outline:none}
+.wz-range input[type=date]:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(42,91,215,.12)}
+.wz-range span{color:var(--sub);font-size:13px}
 .xls-opts{margin:14px 0;padding:12px;border:1px solid var(--line);border-radius:9px;background:#fbfcfe;display:flex;flex-direction:column;gap:9px;font-size:12.5px}
 .xls-opts label{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
 .xls-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:4px}
@@ -737,7 +747,7 @@ TABLE_KEYS.forEach(k=>(DATA[k]||[]).forEach(r=>{
   });
 }));
 const EDITABLE = {
-  students: ["毕业去向","去向确认状态","升学_报考学校","升学_结果状态","就业_单位名称","就业_地区","就业_三方合同状态","具体去向","职务","性格","特长","外住_类型","外住_起止日期","外住_审批状态","外住_安全告知","外住_紧急联系人","风险标签","待办事项","下次跟进日期","备注","材料_外住审批表","材料_安全承诺书"],
+  students: ["毕业去向","去向确认状态","升学_报考学校","升学_结果状态","就业_单位名称","就业_地区","就业_三方合同状态","具体去向","职务","性格","特长","外住_类型","外住_起止日期","外住_审批状态","外住审批","外住_紧急联系人","风险标签","待办事项","备注"],
   todos: ["工作域","对象","事项","说明","风险等级","截止日期","负责人","下次跟进日期","状态"],
 };
 const ENUM_SEL = {"毕业去向":["考研","保研","留学","就业","考公考编","自由职业","暂无"],
@@ -746,7 +756,7 @@ const ENUM_SEL = {"毕业去向":["考研","保研","留学","就业","考公考
                   "状态":["未开始","进行中","已完成","已关闭"],
                   "风险等级":["高","中","低"],
                   "外住_审批状态":["已通过","已退回","申请中","已审批","已到期","已过期"],
-                  "外住_安全告知":["已完成","未完成","待补充"],
+                  "外住审批":["已审批","未申请"],
                   "升学_材料齐全":["齐全","缺失","待补充"],
                   "升学_结果状态":["已确认","待确认","拟录取","未通过","待补充"],
                   "材料状态":["齐全","缺失","待补充"],
@@ -2459,7 +2469,7 @@ const WZ_BUCKET=s=>{s=String(s||"").trim();
   if(/已通过|已审批|^通过$/.test(s))return "已通过";
   return "待审批"};
 function setWzF(v){wzF=v||"";pgReset("waizhu");renderWaizhu()}
-const WZ_COLS=["13","8","12","9","10","22","9","8","9"];
+const WZ_COLS=["11","7","10","8","9","18","8","8","13","8"];
 function renderWaizhu(){
   const all=S.filter(x=>x["外住_审批状态"]||x["外住_类型"]||x["外住_地址"]);
   if(!all.length){$("#grad-waizhu").innerHTML='<div class="empty">暂无外住记录</div>';return}
@@ -2474,9 +2484,9 @@ function renderWaizhu(){
   if(!rows.length){$("#grad-waizhu").innerHTML=seg+'<div class="empty">该筛选下没有记录</div>';return}
   $("#grad-waizhu").innerHTML=seg+
     '<table class="tbl-fixed"><colgroup>'+WZ_COLS.map(w=>'<col style="width:'+w+'%">').join("")+'</colgroup>'+
-    '<tr><th>学号</th><th>姓名</th><th>班级</th><th>类型</th><th>原因</th><th>起止日期</th><th>审批状态</th><th>安全告知</th><th>紧急联系人</th></tr>'+
+    '<tr><th>学号</th><th>姓名</th><th>班级</th><th>类型</th><th>原因</th><th>起止日期</th><th>审批状态</th><th>外住审批</th><th>地址</th><th>紧急联系人</th></tr>'+
     pgSlice("waizhu",rows,10).map(x=>'<tr onclick="stuDetail(\''+x["学号"]+'\')" style="cursor:pointer'+(x["外住_审批状态"]==="已退回"?';background:var(--red-bg)':'')+'">'+
-      '<td>'+esc(x["学号"])+'</td><td><b>'+esc(x["姓名"])+'</b></td><td>'+esc(x["班级"])+'</td><td>'+esc(x["外住_类型"])+'</td><td>'+esc(x["外住_原因"])+'</td><td>'+esc(x["外住_起止日期"])+'</td><td>'+tag(x["外住_审批状态"])+'</td><td>'+tag(x["外住_安全告知"])+'</td><td>'+tag(x["外住_紧急联系人"])+'</td>'+
+      '<td>'+esc(x["学号"])+'</td><td><b>'+esc(x["姓名"])+'</b></td><td>'+esc(x["班级"])+'</td><td>'+esc(x["外住_类型"])+'</td><td>'+esc(x["外住_原因"])+'</td><td>'+esc(x["外住_起止日期"])+'</td><td>'+tag(x["外住_审批状态"])+'</td><td>'+tag(x["外住审批"])+'</td><td>'+esc(x["外住_地址"])+'</td><td>'+tag(x["外住_紧急联系人"])+'</td>'+
     '</tr>').join("")+'</table>'+pgBar("waizhu",rows.length,"人",10);
 }
 PG_DRAW["waizhu"]=()=>renderWaizhu();
@@ -2558,7 +2568,7 @@ renderMain();
 function isShengxue(x){return ["考研","保研","留学"].includes(x["毕业去向"])}
 function isJiuye(x){return ["就业","考公考编","自由职业"].includes(x["毕业去向"])}
 function hasWaizhu(x){return !!(String(x["外住_审批状态"]||"").trim()||String(x["外住_类型"]||"").trim()||String(x["外住_地址"]||"").trim()||String(x["外住_原因"]||"").trim())}
-function toggleWz(){const d=$("#wz-detail");if(d)d.style.display=d.style.display==="none"?"block":"none"}
+/* 外住情况已直接展示在详情里，原来的折叠开关不再使用 */
 /* ---------- 在校学年（休学/降级后按实际年级判定警示） ---------- */
 function studyYearKv(x){
   const p=ASTU[x["学号"]]||{};
@@ -2583,10 +2593,10 @@ async function setStudyYear(sid,sel){
     renderAcademic();
   }catch(e){sel.disabled=false;alert("保存失败："+e.message)}
 }
-/* 详情弹窗：高敏感字段默认隐藏，点标题行「查看详细信息」才展开。
-   每次打开详情都重置为隐藏，避免上一位学生的敏感信息一直留在屏幕上。 */
-/* 与 server.py / build.py 的脱敏字段保持一致：称谓不敏感，常显；证件号、住址、联系人姓名电话才隐藏 */
-const SENSITIVE_FIELDS=["身份证","家庭住址","联系人1姓名","联系人1电话","联系人2姓名","联系人2电话"];
+/* 详情弹窗：详细信息默认隐藏，点标题行「查看详细信息」才展开，每次打开重置。
+   户口性质、两个联系人称谓也归入详细信息；证件号 / 住址 / 联系人姓名电话是高敏感字段，
+   另在脱敏导出里打码或清空（见 server.py / build.py）。 */
+const SENSITIVE_FIELDS=["户口性质","联系人1称谓","联系人1姓名","联系人1电话","联系人2称谓","联系人2姓名","联系人2电话","身份证","家庭住址"];
 let showSensitive=false;
 function toggleSensitive(){
   showSensitive=!showSensitive;
@@ -2606,24 +2616,23 @@ function stuDetail(sid){
   };
   const psrc=photoSrc(x["学号"]);
   const pic=psrc?'<img class="mphoto" src="'+psrc+'" alt="'+esc(x["姓名"])+'" loading="lazy" onerror="imgRetry(this)">':'';
-  let kvFields=["学号","性别","专业","政治面貌","手机号","户口性质","联系人1称谓","联系人2称谓","寝室号","GPA","专业排名","毕业去向"];
+  let kvFields=["学号","性别","专业","政治面貌","手机号","寝室号","GPA","专业排名","毕业去向"];
   ["职务","性格","特长"].forEach(f=>{if(String(x[f]||"").trim())kvFields.splice(kvFields.indexOf("毕业去向"),0,f)});
   if(isShengxue(x))kvFields=kvFields.concat(["升学_报考学校","升学_结果状态"]);
   else if(x["毕业去向"]==="自由职业")kvFields=kvFields.concat(["具体去向"]);
   else if(isJiuye(x))kvFields=kvFields.concat(["就业_单位名称","就业_地区","就业_三方合同状态"]);
   kvFields=kvFields.concat(["风险标签"]);
   if(String(x["待办事项"]||"").trim())kvFields.push("待办事项");  /* 待办为空（如考研/保研）不再占位 */
-  kvFields=kvFields.concat(["下次跟进日期","最后更新时间","备注"]);
-  /* 外住信息：仅有外住情况时显示按钮，点击展开 */
+  kvFields=kvFields.concat(["备注"]);
+  /* 外住情况：外住同学直接展示在情况展示里，不再折叠（含地址、外住审批） */
   const wzBlock=hasWaizhu(x)?
-    '<div style="margin-top:10px"><button class="btn" onclick="toggleWz()">外住信息</button></div>'+
-    '<div id="wz-detail" style="display:none;margin-top:8px"><div class="kv">'+["外住_类型","外住_原因","外住_起止日期","外住_审批状态","外住_安全告知","外住_紧急联系人","外住_地址"].map(kv).join("")+'</div></div>':"";
+    '<h3 style="margin-top:14px">外住情况</h3>'+
+    '<div class="kv">'+["外住_类型","外住_原因","外住_起止日期","外住_审批状态","外住_地址","外住审批","外住_紧急联系人"].map(kv).join("")+'</div>':"";
   /* 在校学年紧跟学号显示，可下拉修改（休学/降级后按实际年级判定警示） */
   const kvHtml=kvFields.map(k=>kv(k)+(k==="学号"?studyYearKv(x):"")).join("");
-  /* 高敏感详细信息：平时隐藏，点标题行「查看详细信息」才展开 */
+  /* 详细信息：平时隐藏，点标题行「查看详细信息」才展开 */
   const sensBlock='<div class="sens-box" id="sens-box" style="display:none">'+
-    '<h4>详细信息 · 家庭与联系人</h4>'+
-    '<p class="tip">身份证、家庭住址、紧急联系人信息属于高敏感信息，平时默认隐藏；确认需要查看时再点标题行「查看详细信息」展开，关闭弹窗后自动收起。</p>'+
+    '<h4>详细信息</h4>'+
     '<div class="kv">'+SENSITIVE_FIELDS.map(kv).join("")+'</div></div>';
   $("#mbody").innerHTML='<span class="close" onclick="closeModal()">✕</span><h3>'+esc(x["姓名"])+' · '+esc(x["班级"])+(x._wz?' <span class="tag" style="background:var(--yellow-bg);color:var(--yellow)">外住</span>':'')+(x._room?' <span class="tag tgr">'+esc(x._room)+'</span>':'')+(EDIT?' <button class="btn danger" style="float:right;margin-left:10px" onclick="deleteStudent(\''+x["学号"]+'\',\''+esc(x["姓名"])+'\')">删除学生</button><button class="btn" style="float:right;margin-left:10px" onclick="editStudent(\''+x["学号"]+'\')">编辑此学生</button>':'')+' <button class="btn" id="sens-btn" style="float:right;margin-left:10px" onclick="toggleSensitive()">查看详细信息</button>'+'</h3>'+pic+
   '<div class="kv">'+kvHtml+'</div>'+sensBlock+wzBlock+acBlock(sid)+talkBlock(sid)+
@@ -2688,6 +2697,8 @@ async function saveTalk(sid,id){
   }
 }
 function closeModal(){$("#mmask").style.display="none"}
+/* 编辑卡点 ×：回到该学生的详情弹窗，而不是把整个弹窗关掉 */
+function closeEditToDetail(sid){stuDetail(sid)}
 function setWzEdit(on){const d=$("#wz-edit");if(d)d.style.display=on?"contents":"none"}
 function editStudent(sid){
   if(!EDIT){alert("当前为只读模式：请用「启动编辑模式.bat」打开看板后再编辑");return}
@@ -2699,6 +2710,19 @@ function editStudent(sid){
       return '<div class="k">在校学年</div><div><select class="mv" data-f="在校学年">'+
         ["1","2","3","4","5","6"].map(o=>'<option'+(o===cur?' selected':'')+'>'+o+'</option>').join("")+
         '</select></div>';
+    }
+    /* 外住起止日期：起始 / 结束两个日期选择器，值仍合并写回同一列 */
+    if(f==="外住_起止日期"){
+      const raw=String(x[f]||"").trim();
+      const m=raw.match(/(\d{4}-\d{1,2}-\d{1,2})\s*[~～—\-至]+\s*(\d{4}-\d{1,2}-\d{1,2})/);
+      const pad=v=>{const p=v.split("-");return p[0]+"-"+("0"+p[1]).slice(-2)+"-"+("0"+p[2]).slice(-2)};
+      const s=m?pad(m[1]):"",e=m?pad(m[2]):"";
+      return '<div class="k">外住_起止日期</div><div class="wz-range">'+
+        '<input type="date" class="mv wz-d" data-f="外住_起止日期" data-part="s" value="'+esc(s)+'">'+
+        '<span>至</span>'+
+        '<input type="date" class="mv wz-d" data-f="外住_起止日期" data-part="e" value="'+esc(e)+'">'+
+        (raw&&!m?'<span>（原填写：'+esc(raw)+'，请重新选择）</span>':'')+
+        '</div>';
     }
     if(ENUM_SEL[f]){
       /* 联系人称谓为空时兜底显示默认值（父亲 / 母亲），数据迁移时也已写入 */
@@ -2717,12 +2741,10 @@ function editStudent(sid){
   if(shx)dest=["升学_报考学校","升学_结果状态"];
   else if(d==="就业"||d==="考公考编")dest=["就业_单位名称","就业_地区","就业_三方合同状态"];
   else if(d==="自由职业")dest=["具体去向"];
-  const wzFields=["外住_类型","外住_原因","外住_起止日期","外住_审批状态","外住_地址","外住_安全告知","外住_紧急联系人"];
+  const wzFields=["外住_类型","外住_原因","外住_起止日期","外住_审批状态","外住_地址","外住审批","外住_紧急联系人"];
   let rest=[];
   if(d!=="自由职业")rest=rest.concat(["GPA","专业排名","风险标签"]);
   if(!shx&&d!=="自由职业")rest.push("待办事项");  /* 考研/保研的待办事项已清空，不再显示 */
-  if(d!=="自由职业")rest.push("下次跟进日期");
-  if(hasWaizhu(x))rest=rest.concat(["材料_外住审批表","材料_安全承诺书"]);
   if(d!=="自由职业")rest.push("备注");
   const wzOn=hasWaizhu(x);
   const allFields=base.concat(dest,wzFields,rest);
@@ -2735,7 +2757,7 @@ function editStudent(sid){
   }
   const pendNow=edits.students[x._i]||{},pendNames=Object.keys(pendNow);
   const pendTip=pendNames.length?('<div class="small" style="margin:-2px 0 8px;color:var(--yellow)">该生有 <b>'+pendNames.length+'</b> 处修改还没写进表格：'+pendNames.slice(0,8).map(esc).join("、")+(pendNames.length>8?"…":"")+'（输入框标黄）。点页面下方「保存」才生效，关掉弹窗不会丢。</div>'):"";
-  $("#mbody").innerHTML='<span class="close" onclick="closeModal()">✕</span><h3>编辑：'+esc(x["姓名"])+'（'+esc(x["学号"])+'）</h3>'+pendTip+
+  $("#mbody").innerHTML='<span class="close" onclick="closeEditToDetail(\''+x["学号"]+'\')">✕</span><h3>编辑：'+esc(x["姓名"])+'（'+esc(x["学号"])+'）</h3>'+pendTip+
     '<div class="kv" style="grid-template-columns:150px 1fr">'+base.map(fld).join("")+
     '<div class="k">是否外住</div><div><button class="btn" style="padding:3px 14px'+(wzOn?';background:var(--green);color:#fff':'')+'" onclick="setWzEdit(true)">是</button> <button class="btn" style="padding:3px 14px'+(wzOn?'':';background:var(--gray-bg)')+'" onclick="setWzEdit(false)">否</button></div>'+
     '<div id="wz-edit" style="display:'+(wzOn?"contents":"none")+'">'+wzFields.map(fld).join("")+'</div>'+
@@ -2746,14 +2768,22 @@ function editStudent(sid){
   /* 已有暂存的字段标出来，别让人以为已经保存过了 */
   pendNames.forEach(f=>{const el=$("#mbody").querySelector('.mv[data-f="'+f+'"]');if(el)el.classList.add("dirty")});
   $("#mbody").querySelectorAll(".mv").forEach(el=>el.addEventListener("change",()=>{
-    const f=el.dataset.f,v=el.value.trim();
+    const f=el.dataset.f;
+    let v=el.value.trim();
+    /* 起止日期由两个 date 控件拼成同一列，两个控件一起标黄 / 取消标黄 */
+    if(f==="外住_起止日期"){
+      const s=$("#mbody").querySelector('.wz-d[data-part="s"]'),e=$("#mbody").querySelector('.wz-d[data-part="e"]');
+      const sv=s?s.value.trim():"",ev=e?e.value.trim():"";
+      v=(sv&&ev)?(sv+" ~ "+ev):(sv||ev||"");
+    }
+    const marks=f==="外住_起止日期"?Array.from($("#mbody").querySelectorAll(".wz-d")):[el];
     x[f]=v;
     if(v===orig[f]){
       if(edits.students[x._i]){delete edits.students[x._i][f];if(!Object.keys(edits.students[x._i]).length)delete edits.students[x._i]}
-      el.classList.remove("dirty");
+      marks.forEach(d=>d.classList.remove("dirty"));
     }else{
       edits.students[x._i]=edits.students[x._i]||{};edits.students[x._i][f]=v;
-      el.classList.add("dirty");
+      marks.forEach(d=>d.classList.add("dirty"));
     }
     refreshSaveBar();
     /* 改了「毕业去向」→ 立即按新去向重排字段（如 就业→保研），并保留滚动位置 */
@@ -2800,11 +2830,11 @@ async function exportMaskedCSV(){
    sheet:2 表示该组属于第 2 个工作表（谈话记录），其勾选走 talkFields，不混进学生主表列 */
 const EXCEL_GROUPS=[
  {t:"基础信息",f:["学号","姓名","性别","专业","班级","在校学年","手机号","寝室号","籍贯","政治面貌","辅导员","职务","性格","特长","户口性质","联系人1称谓","联系人2称谓","身份证","家庭住址","联系人1姓名","联系人1电话","联系人2姓名","联系人2电话"],lock:["学号","姓名"]},
- {t:"日常",f:["毕业去向","去向确认状态","风险标签","待办事项","下次跟进日期"]},
+ {t:"日常",f:["毕业去向","去向确认状态","风险标签","待办事项"]},
  {t:"升学（考研 / 保研）",f:["升学_报考学校","升学_结果状态","升学_复试面试时间","升学_材料齐全"]},
  {t:"就业 / 自由职业",f:["就业_单位名称","就业_岗位","就业_地区","就业_签约日期","就业_三方合同状态","具体去向"]},
  {t:"推免",f:["推免_资格","推免_排名","推免_公示状态","推免_录取学校","推免_是否放弃","推免_材料状态"]},
- {t:"外住",f:["外住_类型","外住_原因","外住_起止日期","外住_审批状态","外住_地址","外住_紧急联系人","外住_安全告知","材料_外住审批表","材料_安全承诺书"]},
+ {t:"外住",f:["外住_类型","外住_原因","外住_起止日期","外住_审批状态","外住_地址","外住_紧急联系人","外住审批"]},
  {t:"学业",f:["GPA","专业排名","备注"]},
  /* 谈话记录表的列名必须与 11_谈话跟进表.csv 完全一致（谈话方式/谈话内容），
     否则服务端按真实列名过滤时会把这些勾选项丢掉，导出的表缺列 */
@@ -2813,7 +2843,7 @@ const EXCEL_GROUPS=[
 /* 谈话记录表的可选列（真实列名，记录ID/更新时间自动生成，不开放勾选） */
 const XLS_TALK_COLS=["学号","姓名","谈话时间","谈话方式","谈话内容"];
 /* 自动维护的列不列进可选清单 */
-const XLS_SKIP_COLS=["最后更新时间"];
+const XLS_SKIP_COLS=[];  /* 最后更新时间 / 下次跟进日期 两列已从学生主表整体移除 */
 /* 「常用」集合：去掉当前已不展示/极少用的字段 */
 const XLS_COMMON_SKIP=["推免_资格","推免_排名","推免_公示状态","推免_录取学校","推免_是否放弃","推免_材料状态","就业_岗位","就业_签约日期","升学_复试面试时间","升学_材料齐全",
   /* 高敏感字段：点「常用」时不自动勾选，避免顺手导出证件号 / 住址 / 联系人电话 */
@@ -2840,12 +2870,14 @@ function xlsGridHtml(){
   }).filter(g=>g.f.length);
   const rest=cols.filter(c=>!usedS[c]);
   if(rest.length)groups.push({t:"其他（原有字段）",f:rest});
-  const html=groups.map(g=>{
+  const html=groups.map((g,gi)=>{
     const cls=g.sheet?"xp-t":"xp-f";
-    return '<div class="xls-g"><div class="gt">'+g.t+(g.sheet?'（sheet'+g.sheet+'）':'')+
+    const boxes=g.f.map(f=>{const lock=(g.lock||[]).indexOf(f)>=0;
+      return '<label><input type="checkbox" class="'+cls+'" value="'+esc(f)+'" checked'+(lock?' disabled':'')+'>'+esc(f)+'</label>'}).join("");
+    /* 第一组（基础信息）字段最多：独占整行横铺，复选框按列对齐 */
+    return '<div class="xls-g'+(gi===0?' wide':'')+'"><div class="gt">'+g.t+(g.sheet?'（sheet'+g.sheet+'）':'')+
       (g.sheet?'<span class="gt-sub">取消勾选则不含此工作表</span>':'')+'</div>'+
-      g.f.map(f=>{const lock=(g.lock||[]).indexOf(f)>=0;
-        return '<label><input type="checkbox" class="'+cls+'" value="'+esc(f)+'" checked'+(lock?' disabled':'')+'>'+esc(f)+'</label>'}).join("")+'</div>';
+      (gi===0?'<div class="xls-fields">'+boxes+'</div>':boxes)+'</div>';
   }).join("");
   return '<div class="xls-sec"><b>选择列</b>'+
     '<span class="sp"><button class="btn" onclick="xlsSetAll(true,false)">全选</button><button class="btn" onclick="xlsSetAll(true,true)">常用</button><button class="btn" onclick="xlsSetAll(false,false)">清空</button></span></div>'+

@@ -135,11 +135,11 @@ MAIN_HDR = ["学号", "姓名", "性别", "专业", "班级", "手机号", "辅�
             "毕业去向", "毕业意向(问卷)", "去向确认状态",
             "升学_报考学校", "升学_结果状态", "升学_复试面试时间", "升学_材料齐全",
             "就业_单位名称", "就业_岗位", "就业_地区", "就业_签约日期", "就业_三方合同状态",
-            "外住_类型", "外住_原因", "外住_起止日期", "外住_审批状态", "外住_地址", "外住_紧急联系人", "外住_安全告知",
+            "外住_类型", "外住_原因", "外住_起止日期", "外住_审批状态", "外住_地址", "外住_紧急联系人", "外住审批",
             "推免_资格", "推免_排名", "推免_公示状态", "推免_录取学校", "推免_是否放弃", "推免_材料状态",
             "GPA", "专业排名",
-            "风险标签", "待办事项", "下次跟进日期", "最后更新时间",
-            "材料_三方协议", "材料_劳动合同", "材料_录取通知", "材料_外住审批表", "材料_安全承诺书",
+            "风险标签", "待办事项",
+            "材料_三方协议", "材料_劳动合同", "材料_录取通知",
             "政治面貌", "备注"]
 main_rows = []
 risk_rows = []
@@ -211,15 +211,13 @@ for r in roster:
         PEND, PEND, PEND, PEND, PEND,
         wz["外宿类型"] if wz else "", wz["外宿原因"] if wz else "",
         wz["外住时间"] if wz else "", wz["审核状态"] if wz else "",
-        wz["详细地址"] if wz else "", PEND, PEND,
+        wz["详细地址"] if wz else "", PEND, "已审批" if wz and wz["审核状态"] == "已通过" else "未申请",
         "有" if big == "推免" else "待补充" if bk else "不适用",
         PEND, PEND, PEND, PEND, PEND,
         gpa.get(sid, ("", ""))[0], gpa.get(sid, ("", ""))[1],
         "；".join(x for x in risks if x), "；".join(x for x in todos if x),
-        PEND if todos else "", TODAY,
         PEND, PEND, bk["报考学校全称"] if bk and big != "推免" else PEND,
-        "齐全" if wz and wz["审核状态"] == "已通过" else "缺失" if wz else "不适用",
-        PEND, r["政治面貌"], "两版报考确认一致；来源:学生信息表" if not risks else ""
+        r["政治面貌"], "两版报考确认一致；来源:学生信息表" if not risks else ""
     ])
 write_csv("01_学生主表.csv", MAIN_HDR, main_rows)
 
