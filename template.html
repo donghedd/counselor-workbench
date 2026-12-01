@@ -1913,7 +1913,7 @@ function talkBatchModal(){
   $("#mbody").innerHTML='<span class="close" onclick="closeModal()">✕</span><h3>新增一批待谈同学</h3>'+
     '<p class="small" style="margin-bottom:12px">当前待谈 <b>'+cur+'</b> 人。填好人数后确定即可；班级和去向不选就是全班随机抽人。</p>'+
     '<div class="fld-row">'+
-      '<label class="fld"><span class="lb">新增人数</span><input id="tp-batch-n" class="fld-ctl" type="number" min="1" max="60" value="6"></label>'+
+      '<label class="fld"><span class="lb">新增人数 <em>（留空默认 6 人）</em></span><input id="tp-batch-n" class="fld-ctl" type="number" min="1" max="60" value="6" placeholder="6"></label>'+
       '<label class="fld"><span class="lb">班级 <em>（可不选）</em></span><select id="tp-batch-cls" class="fld-ctl"><option value="">不限班级</option>'+
         clsList.map(c=>'<option>'+esc(c)+'</option>').join("")+'</select></label>'+
     '</div>'+
@@ -1926,10 +1926,11 @@ function talkBatchModal(){
 }
 async function talkBatchGo(){
   const nEl=$("#tp-batch-n"),cEl=$("#tp-batch-cls"),dEl=$("#tp-batch-dest");
-  const n=parseInt((nEl&&nEl.value||""),10);
+  const raw=(nEl&&nEl.value||"").trim();
+  const n=raw===""?6:parseInt(raw,10);   /* 三项都不选 = 默认 6 人随机 */
   const cls=(cEl&&cEl.value||"").trim();
   const dest=(dEl&&dEl.value||"").trim();
-  if(!n||n<1){showToast("请填写新增人数（至少 1 人）",true);return}
+  if(!n||n<1||n>60){showToast("新增人数请填 1–60（留空默认 6 人）",true);return}
   try{
     const j=await talkAct({action:"batch",roundId:TP_CUR,count:n,cls:cls,dest:dest});
     closeModal();
