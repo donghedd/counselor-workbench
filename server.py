@@ -1052,7 +1052,7 @@ def _tp_save(d):
 
 
 def _tp_students():
-    """全班学生（学号/姓名/班级），按班级分组；学生主表是唯一来源。"""
+    """全班学生（学号/姓名/班级/毕业去向），按班级分组；学生主表是唯一来源。"""
     p = os.path.join(DATA, TABLES["students"])
     out = {}
     if not os.path.exists(p):
@@ -1064,7 +1064,8 @@ def _tp_students():
             if not sid:
                 continue
             cls = (r.get("班级") or "").strip() or "未分班"
-            out.setdefault(cls, []).append({"sid": sid, "name": (r.get("姓名") or "").strip(), "cls": cls})
+            out.setdefault(cls, []).append({"sid": sid, "name": (r.get("姓名") or "").strip(),
+                                            "cls": cls, "dest": (r.get("毕业去向") or "").strip()})
     return out
 
 
@@ -1103,36 +1104,52 @@ def _tp_carry(rd, date):
     return out
 
 
-def _tp_pick(rd, n, exclude, src="auto"):
+def _tp_pick(rd, n, exclude, src="auto", cls="", dest=""):
     """从各班未谈过、且不在待谈名单里的学生中挑 n 人。
 
+    cls / dest 可限定班级、毕业去向（都不给 = 所有班、所有去向）。
     先优先从「当前没有待谈任务」的班出人（尽量保持每班 1 人），不够再从所有班补；
     班内随机。exclude 会被就地补充。
     """
-    pool = rd.get("pool") or {}
     done = {x["sid"] for x in rd.get("done", [])}
-    nm = _tp_name_map()
-    # 已有待谈任务的班：第一轮跳过，避免同一班出现两个人
-    busy_cls = {cls for cls, lst in pool.items() if any(s in exclude for s in (lst or []))}
+    stu = _tp_students()
+    cls = (cls or "").strip()
+    dest = (dest or "").strip()
+    if cls and cls not in stu:
+        raise ValueError("找不到这个班级：%s" % cls)
+    classes = [cls] if cls else list(stu.keys())
+    # 优先沿用 pool 里的班级顺序，pool 里没登记的班排在后面
+    order0 = [c for c in (rd.get("pool") or {}) if c in classes]
+    classes = order0 + [c for c in classes if c not in order0]
+    info = {}
     queues = {}
-    for cls, lst in pool.items():
-        cand = [s for s in (lst or []) if s not in done and s not in exclude]
+    for c in classes:
+        cand = []
+        for s in stu[c]:
+            info[s["sid"]] = s
+            if s["sid"] in done or s["sid"] in exclude:
+                continue
+            if dest and (s.get("dest") or "") != dest:
+                continue
+            cand.append(s["sid"])
         random.shuffle(cand)
-        queues[cls] = cand
+        queues[c] = cand
     picked = []
-    for order in ([c for c in pool if c not in busy_cls], list(pool)):
+    # 已经有待谈任务的班：第一轮跳过，避免同一班一次出两个人
+    busy_cls = {c for c in classes if any(s["sid"] in exclude for s in stu[c])}
+    for order in ([c for c in classes if c not in busy_cls], classes):
         while len(picked) < n:
             advanced = False
-            for cls in order:
+            for c in order:
                 if len(picked) >= n:
                     break
-                q = queues.get(cls) or []
+                q = queues.get(c) or []
                 while q:
                     sid = q.pop(0)
                     if sid in exclude:
                         continue
-                    picked.append({"sid": sid, "name": nm.get(sid, ""), "cls": cls,
-                                   "src": src, "status": "pending", "at": ""})
+                    picked.append({"sid": sid, "name": (info.get(sid) or {}).get("name", ""),
+                                   "cls": c, "src": src, "status": "pending", "at": ""})
                     exclude.add(sid)
                     advanced = True
                     break
@@ -1307,14 +1324,18 @@ def talkplan_post(obj):
             raise ValueError("请填写要新增的人数（至少 1 人）")
         if n > 60:
             raise ValueError("一次最多新增 60 人")
+        cls = str(obj.get("cls") or "").strip()
+        dest = str(obj.get("dest") or "").strip()
         # 先确保当天已归一化，避免与顺延任务重复抽同一个人
         _tp_normalize(rd, today)
-        added = _tp_pick(rd, n, _tp_open_sids(rd), src="batch")
+        added = _tp_pick(rd, n, _tp_open_sids(rd), src="batch", cls=cls, dest=dest)
         if not added:
-            raise ValueError("全班已没有可新增的同学了（都已谈过或在待谈名单里）")
+            cond = "、".join([x for x in (cls, dest) if x])
+            raise ValueError("已经没有可新增的同学了" + ("（%s）" % cond if cond else "")
+                             + "：都已谈过或已在待谈名单里")
         rd.setdefault("days", {}).setdefault(today, {"items": []})["items"].extend(added)
         _tp_save(d)
-        return {"ok": True, "added": len(added), "requested": n}
+        return {"ok": True, "added": len(added), "requested": n, "cls": cls, "dest": dest}
     if act == "postpone":
         it = _tp_item(rd, str(obj.get("date") or today), str(obj.get("sid") or "").strip())
         it["status"] = "postponed"

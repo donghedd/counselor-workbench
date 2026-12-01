@@ -159,19 +159,28 @@ th.sortable{cursor:pointer;user-select:none}th.sortable:hover{color:var(--blue)}
 .filters .msel-tools{display:flex;gap:14px;border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:5px}
 .filters .msel-tools a{color:var(--blue);cursor:pointer;font-size:12px}
 .filters .msel-tools a:hover{text-decoration:underline}
-/* 详情弹窗：敏感详细信息（默认隐藏），按行分组横铺 */
-.sens-box{margin:12px 0 4px;padding:10px 12px;border:1px dashed var(--line);border-radius:9px;background:#fbfcfe}
+/* 详情弹窗主体：左边「基础信息」，右边「照片 + 详细信息」（详细信息默认隐藏） */
+.stu-main{display:flex;gap:22px;align-items:flex-start;margin:12px 0}
+.stu-col-l{flex:1 1 auto;min-width:0}
+.stu-col-r{flex:0 0 300px;min-width:0}
+.stu-main.no-right .stu-col-r{display:none}
+.stu-main .kv{grid-template-columns:110px minmax(0,1fr);margin:0}
+.stu-photo{margin:0 0 10px;text-align:center}
+.stu-photo .mphoto{float:none;display:block;margin:0 auto}
+@media(max-width:760px){
+  .stu-main{flex-direction:column;gap:12px}
+  .stu-col-r{flex:1 1 auto;width:100%}
+  .stu-photo{text-align:left}
+  .stu-photo .mphoto{margin:0}
+}
+/* 详细信息：右栏竖向排，一行一个字段 */
+.sens-box{margin:0;padding:10px 12px;border:1px dashed var(--line);border-radius:9px;background:#fbfcfe}
 .sens-box h4{margin:0 0 8px;font-size:13px;color:var(--txt)}
 .sens-box .tip{margin:0 0 8px;font-size:12px;color:#b47b12;line-height:1.6}
-.sens-rows{display:grid;gap:9px}
-.sens-row{display:grid;gap:10px 18px;align-items:start}
-.sens-row.c1{grid-template-columns:minmax(0,1fr)}
-.sens-row.c2{grid-template-columns:repeat(2,minmax(0,1fr))}
-.sens-row.c3{grid-template-columns:repeat(3,minmax(0,1fr))}
-.sens-item{min-width:0;display:flex;flex-direction:column;gap:3px}
+.sens-rows{display:grid;gap:6px}
+.sens-item{display:grid;grid-template-columns:92px minmax(0,1fr);gap:8px;align-items:baseline;min-width:0}
 .sens-item .sk{color:var(--sub);font-size:12px}
 .sens-item .sv{font-size:13px;color:var(--txt);font-weight:600;word-break:break-all}
-@media(max-width:620px){.sens-row.c2,.sens-row.c3{grid-template-columns:1fr}}
 /* 详情/编辑卡里的外住情况：每行两个字段，避免竖排太长 */
 .wz-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px;margin:10px 0}
 .wz-cell{display:grid;grid-template-columns:104px 1fr;gap:8px;align-items:start;font-size:13px;min-width:0}
@@ -322,6 +331,9 @@ select.ed-sel.mini{padding:1px 4px;font-size:11.5px;border-radius:6px}
 .fld textarea:focus,.fld input:focus{border-color:var(--blue);background:#fff;box-shadow:0 0 0 3px rgba(42,91,215,.12)}
 .fld textarea::placeholder{color:#b3bcc9}
 .fld .bad{border-color:#e8a9a9;background:#fff6f6;animation:shake .24s}
+/* 弹窗内的输入框/下拉统一外观（如「新增一批」的人数、班级、去向） */
+.fld>.fld-ctl{width:100%;border:1px solid var(--line);border-radius:9px;background:#fbfcfe;padding:9px 11px;font:inherit;font-size:13px;color:var(--txt);outline:none;transition:border-color .15s,box-shadow .15s,background .15s}
+.fld>.fld-ctl:focus{border-color:var(--blue);background:#fff;box-shadow:0 0 0 3px rgba(42,91,215,.12)}
 @keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
 .fld-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .fld-row>.fld{margin-bottom:14px}
@@ -1893,26 +1905,37 @@ async function talkSwapGo(sid,date,newSid){
     closeModal();showToast("已换成 "+(tpStu(j.newSid)["姓名"]||j.newSid));
   }catch(e){showToast(e.message||"操作失败",true)}
 }
-/* 新增一批待谈对象：填人数 → 从各班随机抽人加入今日待谈名单 */
+/* 新增一批待谈对象：人数 + 班级/去向筛选（可不选）→ 从符合条件的人里随机抽人加入今日待谈名单 */
 function talkBatchModal(){
   const rd=tpRd();
   const cur=((TP.view||{})[String(rd.id)]||[]).length;
+  const clsList=[...new Set(S.map(x=>String(x["班级"]||"").trim()).filter(Boolean))].sort();
   $("#mbody").innerHTML='<span class="close" onclick="closeModal()">✕</span><h3>新增一批待谈同学</h3>'+
-    '<p class="small" style="margin-bottom:10px">当前待谈 <b>'+cur+'</b> 人。填写要新增的人数，确定后从各班随机抽人加入今日名单（优先每班 1 人）。</p>'+
-    '<label class="fld"><span class="lb">新增人数</span><input id="tp-batch-n" type="number" min="1" max="60" value="6" style="width:120px"></label>'+
-    '<div class="small" style="margin-top:8px;color:#8a93a3">第二天刷新时会自动调整到 6 人：超过 6 人删掉多余的，不足 6 人补抽。</div>'+
+    '<p class="small" style="margin-bottom:12px">当前待谈 <b>'+cur+'</b> 人。填好人数后确定即可；班级和去向不选就是全班随机抽人。</p>'+
+    '<div class="fld-row">'+
+      '<label class="fld"><span class="lb">新增人数</span><input id="tp-batch-n" class="fld-ctl" type="number" min="1" max="60" value="6"></label>'+
+      '<label class="fld"><span class="lb">班级 <em>（可不选）</em></span><select id="tp-batch-cls" class="fld-ctl"><option value="">不限班级</option>'+
+        clsList.map(c=>'<option>'+esc(c)+'</option>').join("")+'</select></label>'+
+    '</div>'+
+    '<label class="fld"><span class="lb">毕业去向 <em>（可不选）</em></span><select id="tp-batch-dest" class="fld-ctl"><option value="">不限去向</option>'+
+      DESTS.map(d=>'<option>'+esc(d)+'</option>').join("")+'</select></label>'+
+    '<div class="small" style="margin-top:2px;color:#8a93a3">已是待谈或本轮已谈过的同学不会再被抽到。第二天刷新时会自动调整到 6 人：超过 6 人删掉多余的，不足 6 人补抽。</div>'+
     '<div class="acts"><button class="btn" onclick="closeModal()">取消</button><button class="btn primary" onclick="talkBatchGo()">确定新增</button></div>';
   $("#mmask").style.display="block";
   setTimeout(()=>{const el=$("#tp-batch-n");if(el){el.focus();el.select()}},50);
 }
 async function talkBatchGo(){
-  const n=parseInt(($("#tp-batch-n").value||""),10);
+  const nEl=$("#tp-batch-n"),cEl=$("#tp-batch-cls"),dEl=$("#tp-batch-dest");
+  const n=parseInt((nEl&&nEl.value||""),10);
+  const cls=(cEl&&cEl.value||"").trim();
+  const dest=(dEl&&dEl.value||"").trim();
   if(!n||n<1){showToast("请填写新增人数（至少 1 人）",true);return}
   try{
-    const j=await talkAct({action:"batch",roundId:TP_CUR,count:n});
+    const j=await talkAct({action:"batch",roundId:TP_CUR,count:n,cls:cls,dest:dest});
     closeModal();
     const got=(j&&j.added!=null)?j.added:n;
-    showToast("已新增 "+got+" 位待谈同学"+(got<n?"（可抽的人数不足，已尽量补齐）":""));
+    const cond=[cls,dest].filter(Boolean).join(" · ");
+    showToast("已新增 "+got+" 位待谈同学"+(cond?"（"+cond+"）":"")+(got<n?"，可抽的人数不足，已尽量补齐":""));
   }catch(e){showToast(e.message||"操作失败",true)}
 }
 /* 新增谈话对象：搜姓名/学号 → 选中 → 填谈话内容 → 保存 = 新增谈话记录并记为已谈 */
@@ -2631,16 +2654,18 @@ async function setStudyYear(sid,sel){
   }catch(e){sel.disabled=false;alert("保存失败："+e.message)}
 }
 /* 详情弹窗：详细信息默认隐藏，点标题行「查看详细信息」才展开，每次打开重置。
-   按用户指定的 4 行横铺：身份证 / 户口性质+家庭住址 / 联系人1 / 联系人2。
+   布局：左边基础信息，右边照片 + 详细信息（身份证 / 户口性质 / 家庭住址 / 联系人1 / 联系人2）。
    证件号 / 住址 / 联系人姓名电话是高敏感字段，另在脱敏导出里打码或清空（见 server.py / build.py）。 */
-const SENSITIVE_ROWS=[["身份证"],["户口性质","家庭住址"],
-                      ["联系人1称谓","联系人1姓名","联系人1电话"],
-                      ["联系人2称谓","联系人2姓名","联系人2电话"]];
+const SENSITIVE_FIELDS=["身份证","户口性质","家庭住址",
+                        "联系人1称谓","联系人1姓名","联系人1电话",
+                        "联系人2称谓","联系人2姓名","联系人2电话"];
 let showSensitive=false;
 function toggleSensitive(){
   showSensitive=!showSensitive;
-  const box=$("#sens-box"),btn=$("#sens-btn");
+  const box=$("#sens-box"),btn=$("#sens-btn"),m=$("#stu-main");
   if(box)box.style.display=showSensitive?"block":"none";
+  /* 右栏只在「有照片」或「已展开详细信息」时占位，否则收起，让基础信息吃满宽度 */
+  if(m)m.classList.toggle("no-right",!showSensitive&&m.getAttribute("data-pic")!=="1");
   if(btn)btn.textContent=showSensitive?"隐藏详细信息":"查看详细信息";
 }
 function stuDetail(sid){
@@ -2673,17 +2698,19 @@ function stuDetail(sid){
       const v=(x[k]==null?"":String(x[k])).trim();
       return '<div class="wz-cell"><span class="k">'+esc(k)+'</span><div>'+(v?'<b>'+esc(v)+'</b>':'<span class="tag tgr">待补充</span>')+'</div></div>';
     }).join("")+'</div>':"";
-  /* 详细信息：平时隐藏，点标题行「查看详细信息」才展开；按 4 行横铺 */
+  /* 详细信息：平时隐藏，点标题行「查看详细信息」才展开；竖向排在右栏（照片下方） */
   const sensItem=k=>{
     const v=(x[k]==null?"":String(x[k])).trim();
     return '<div class="sens-item"><span class="sk">'+esc(k)+'</span><span class="sv">'+(v?'<b>'+esc(v)+'</b>':'<span class="tag tgr">待补充</span>')+'</span></div>';
   };
-  const sensRow=fs=>'<div class="sens-row c'+fs.length+'">'+fs.map(sensItem).join("")+'</div>';
   const sensBlock='<div class="sens-box" id="sens-box" style="display:none">'+
     '<h4>详细信息</h4>'+
-    '<div class="sens-rows">'+SENSITIVE_ROWS.map(sensRow).join("")+'</div></div>';
-  $("#mbody").innerHTML='<span class="close" onclick="closeModal()">✕</span><h3>'+esc(x["姓名"])+' · '+esc(x["班级"])+(x._wz?' <span class="tag" style="background:var(--yellow-bg);color:var(--yellow)">外住</span>':'')+(x._room?' <span class="tag tgr">'+esc(x._room)+'</span>':'')+(EDIT?' <button class="btn danger" style="float:right;margin-left:10px" onclick="deleteStudent(\''+x["学号"]+'\',\''+esc(x["姓名"])+'\')">删除学生</button><button class="btn" style="float:right;margin-left:10px" onclick="editStudent(\''+x["学号"]+'\')">编辑此学生</button>':'')+' <button class="btn" id="sens-btn" style="float:right;margin-left:10px" onclick="toggleSensitive()">查看详细信息</button>'+'</h3>'+pic+
-  '<div class="kv">'+kvHtml+'</div>'+sensBlock+wzBlock+acBlock(sid)+talkBlock(sid)+
+    '<div class="sens-rows">'+SENSITIVE_FIELDS.map(sensItem).join("")+'</div></div>';
+  $("#mbody").innerHTML='<span class="close" onclick="closeModal()">✕</span><h3>'+esc(x["姓名"])+' · '+esc(x["班级"])+(x._wz?' <span class="tag" style="background:var(--yellow-bg);color:var(--yellow)">外住</span>':'')+(x._room?' <span class="tag tgr">'+esc(x._room)+'</span>':'')+(EDIT?' <button class="btn danger" style="float:right;margin-left:10px" onclick="deleteStudent(\''+x["学号"]+'\',\''+esc(x["姓名"])+'\')">删除学生</button><button class="btn" style="float:right;margin-left:10px" onclick="editStudent(\''+x["学号"]+'\')">编辑此学生</button>':'')+' <button class="btn" id="sens-btn" style="float:right;margin-left:10px" onclick="toggleSensitive()">查看详细信息</button>'+'</h3>'+
+  '<div class="stu-main'+(pic?'':' no-right')+'" id="stu-main" data-pic="'+(pic?1:0)+'">'+
+    '<div class="stu-col-l"><div class="kv">'+kvHtml+'</div></div>'+
+    '<div class="stu-col-r">'+(pic?'<div class="stu-photo">'+pic+'</div>':'')+sensBlock+'</div>'+
+  '</div>'+wzBlock+acBlock(sid)+talkBlock(sid)+
   (td.length?'<h3 style="margin-top:12px">相关待办</h3>'+td.map(t=>'<p>'+tag(t["风险等级"])+' '+esc(t["事项"])+'</p>').join(""):'');
   $("#mmask").style.display="block";
 }
