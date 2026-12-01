@@ -197,17 +197,14 @@ STU_FILE = TABLES["students"]
 BACKUP_DIR = os.path.join(HERE, "备份")
 
 # 新增基础信息字段（顺序 = CSV 补列顺序 = 详情/编辑展示顺序）
-# 「外住审批」由 外住_安全告知 / 材料_外住审批表 / 材料_安全承诺书 三列合并而来
 NEW_STU_COLS = ["身份证", "家庭住址", "联系人1称谓", "联系人1姓名", "联系人1电话",
-                "联系人2称谓", "联系人2姓名", "联系人2电话", "户口性质", "外住审批"]
+                "联系人2称谓", "联系人2姓名", "联系人2电话", "户口性质"]
 # 高敏感字段：详情默认隐藏、脱敏导出打码
 SENSITIVE_COLS = ["身份证", "家庭住址", "联系人1姓名", "联系人1电话", "联系人2姓名", "联系人2电话"]
 CONTACT_TITLES = ["父亲", "母亲", "祖父", "祖母", "外祖父", "外祖母", "兄", "姐", "其他监护人", "其他"]
 CONTACT_DEFAULT = {"联系人1称谓": "父亲", "联系人2称谓": "母亲"}
-# 外住三个旧列合并成「外住审批」：任一旧列显示齐全/已完成就记为已审批，否则未申请
+# 外住三个旧材料列（曾短暂合并成「外住审批」，该字段已按需求下线，连同旧列一并清理）
 WZ_APPROVAL_OLD = ["外住_安全告知", "材料_外住审批表", "材料_安全承诺书"]
-WZ_APPROVAL_OK = ("齐全", "已完成", "已通过", "已审批", "是")
-WZ_APPROVAL_ENUM = ["已审批", "未申请"]
 
 EXCEL_ENUMS = {
     "毕业去向": ["考研", "保研", "留学", "就业", "考公考编", "自由职业", "暂无"],
@@ -215,7 +212,6 @@ EXCEL_ENUMS = {
     "升学_结果状态": ["已确认", "待确认", "拟录取", "未通过", "待补充"],
     "升学_材料齐全": ["齐全", "缺失", "待补充"],
     "外住_审批状态": ["已通过", "已退回", "申请中", "已审批", "已到期", "已过期"],
-    "外住审批": WZ_APPROVAL_ENUM,
     "推免_资格": ["有", "无", "待补充"],
     "推免_是否放弃": ["是", "否", "待补充"],
     "风险等级": ["高", "中", "低"],
@@ -223,10 +219,10 @@ EXCEL_ENUMS = {
     "联系人2称谓": CONTACT_TITLES,
     "户口性质": ["城镇", "农村"],
 }
-_MATERIAL_FIELDS = []  # 原「材料_外住审批表 / 材料_安全承诺书」已合并进「外住审批」
+_MATERIAL_FIELDS = []
 # 已下线字段：只留在历史数据里不再使用，启动时自动从学生主表清掉（删前先备份整份 CSV）
 RETIRED_COLS = ["毕业意向(问卷)", "材料_三方协议", "材料_劳动合同", "材料_录取通知",
-                "下次跟进日期", "最后更新时间"] + WZ_APPROVAL_OLD
+                "下次跟进日期", "最后更新时间", "外住审批"] + WZ_APPROVAL_OLD
 
 FIELD_NOTES = {
     "学号": "必填，用于匹配学生；表中没有该学号则按新增处理",
@@ -256,7 +252,6 @@ FIELD_NOTES = {
     "联系人2称谓": "默认母亲，可下拉选择",
     "联系人2姓名": "第二联系人姓名；看板详情默认隐藏",
     "联系人2电话": "第二联系人电话；看板详情默认隐藏",
-    "外住审批": "外住审批材料是否齐备；已审批 / 未申请",
 }
 
 
@@ -309,7 +304,7 @@ def _export_width(field):
         return 24
     if field == "家庭住址":
         return 40
-    if field in ("联系人1称谓", "联系人1姓名", "联系人1电话", "联系人2称谓", "联系人2姓名", "联系人2电话", "户口性质", "外住审批"):
+    if field in ("联系人1称谓", "联系人1姓名", "联系人1电话", "联系人2称谓", "联系人2姓名", "联系人2电话", "户口性质"):
         return 16
     if field in ("风险标签", "待办事项", "备注", "具体去向", "外住_地址", "外住_原因"):
         return 34
@@ -1714,7 +1709,7 @@ def start_server(port=PORT):
     if port_in_use(port):
         return None
     # 桌面窗口外壳（exe）走的是 start_server() 而不是 main()，所以迁移必须放在这里：
-    # 老数据升级 / 安装包覆盖后自动补列、删下线列、合并外住审批（幂等）。
+    # 老数据升级 / 安装包覆盖后自动补列、删下线列（含已废弃的「外住审批」），幂等。
     run_migration()
     httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     import threading
@@ -1725,11 +1720,10 @@ def start_server(port=PORT):
 def migrate_student_table():
     """学生主表结构迁移（启动时自动执行，幂等，返回是否发生变化）。
 
-    一次做完三件事，顺序很重要：
-      1) 外住_安全告知 / 材料_外住审批表 / 材料_安全承诺书 三列合并为「外住审批」
-         （必须在删旧列之前取值，任一旧列为齐全/已完成即记「已审批」）
-      2) 补充新增基础信息列（联系人称谓写默认父亲 / 母亲）
-      3) 删除所有已下线列：退役材料列、下次跟进日期、最后更新时间、三个外住旧列
+    一次做完两件事：
+      1) 补充新增基础信息列（联系人称谓写默认父亲 / 母亲）
+      2) 删除所有已下线列：退役材料列、下次跟进日期、最后更新时间、
+         三个外住旧材料列、以及已废弃的「外住审批」
     有变化才落盘，落盘前先把整份 CSV 备份到「备份」目录。
     """
     import shutil, time
@@ -1743,34 +1737,18 @@ def migrate_student_table():
             return False
         header = rows[0]
         idx = {h: i for i, h in enumerate(header)}
-        has_approval = "外住审批" in idx
         add_cols = [c for c in NEW_STU_COLS if c not in idx]
         drop_cols = [c for c in RETIRED_COLS if c in idx]
         if not add_cols and not drop_cols:
             return False
 
-        # 合并「外住审批」：必须在删除旧列之前取到值
-        approval = []
-        if not has_approval:
-            for r in rows[1:]:
-                vals = []
-                for c in WZ_APPROVAL_OLD:
-                    i = idx.get(c)
-                    vals.append(str(r[i]).strip() if i is not None and i < len(r) else "")
-                approval.append("已审批" if any(v in WZ_APPROVAL_OK for v in vals) else "未申请")
-
         keep = [i for i, h in enumerate(header) if h not in set(drop_cols)]
         new_header = [header[i] for i in keep] + add_cols
         out = [new_header]
-        for n, r in enumerate(rows[1:]):
+        for r in rows[1:]:
             base = [r[i] if i < len(r) else "" for i in keep]
             for c in add_cols:
-                if c == "外住审批":
-                    base.append("" if has_approval else approval[n])
-                elif c in CONTACT_DEFAULT:
-                    base.append(CONTACT_DEFAULT[c])
-                else:
-                    base.append("")
+                base.append(CONTACT_DEFAULT.get(c, ""))
             out.append(base)
 
         os.makedirs(BACKUP_DIR, exist_ok=True)

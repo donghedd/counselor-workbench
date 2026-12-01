@@ -75,9 +75,9 @@ for st in pick:
     else:
         checks.append(("毕业去向", st["毕业去向"], "原始报考确认表无此人(应为非升学去向)"))
     if sid in wz:
-        checks.append(("外住审批", st["外住_审批状态"], wz[sid].get("审核状态", "")))
+        checks.append(("外住审批状态", st["外住_审批状态"], wz[sid].get("审核状态", "")))
     elif st["外住_审批状态"]:
-        checks.append(("外住审批", st["外住_审批状态"], "(原始外住表无此人→应为空)"))
+        checks.append(("外住审批状态", st["外住_审批状态"], "(原始外住表无此人→应为空)"))
     for item, a, b_ in checks:
         ok = "✅一致" if str(a).strip() == str(b_).strip() else ("✅符合逻辑" if "应为" in str(b_) or "无此人" in str(b_) else "❌不一致")
         if ok == "✅一致": n_ok += 1
