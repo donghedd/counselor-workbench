@@ -1742,6 +1742,7 @@ async function talkAct(p){
   const j=await r.json();
   if(!j.ok)throw new Error(j.error||"操作失败");
   await talkLoad();
+  return j;
 }
 const tpStu=sid=>S.find(x=>x["学号"]===sid)||{};
 function renderTalk(){
@@ -1767,7 +1768,7 @@ function renderTalk(){
     '<div class="seg-group">'+segs+'</div>'+
     '<span style="margin-left:8px">'+(rd.status==="active"?'<span class="tag ty">进行中 · 自 '+esc(rd.startDate)+' 起</span>':'<span class="tag tg">已结束 · '+esc(rd.finishedAt||"")+'</span>')+'</span>'+
     '<span style="margin-left:auto;display:flex;gap:8px">'+
-    (rd.status==="active"?'<button class="btn" onclick="talkAddModal()">新增谈话记录</button><button class="btn" onclick="talkFinish()">结束本轮</button>':'')+
+    (rd.status==="active"?'<button class="btn" onclick="talkBatchModal()">新增一批</button><button class="btn" onclick="talkAddModal()">新增谈话记录</button><button class="btn" onclick="talkFinish()">结束本轮</button>':'')+
     '</span></div>';
   /* 今日待谈：表格（班级 姓名 学号 去向 学业 + 操作） */
   const todayDone=((rd.days||{})[TP.today]||{items:[]}).items.filter(it=>it.status==="done");
@@ -1890,6 +1891,28 @@ async function talkSwapGo(sid,date,newSid){
   try{
     const j=await talkAct({action:"swap",roundId:TP_CUR,sid:sid,date:date,newSid:newSid||""});
     closeModal();showToast("已换成 "+(tpStu(j.newSid)["姓名"]||j.newSid));
+  }catch(e){showToast(e.message||"操作失败",true)}
+}
+/* 新增一批待谈对象：填人数 → 从各班随机抽人加入今日待谈名单 */
+function talkBatchModal(){
+  const rd=tpRd();
+  const cur=((TP.view||{})[String(rd.id)]||[]).length;
+  $("#mbody").innerHTML='<span class="close" onclick="closeModal()">✕</span><h3>新增一批待谈同学</h3>'+
+    '<p class="small" style="margin-bottom:10px">当前待谈 <b>'+cur+'</b> 人。填写要新增的人数，确定后从各班随机抽人加入今日名单（优先每班 1 人）。</p>'+
+    '<label class="fld"><span class="lb">新增人数</span><input id="tp-batch-n" type="number" min="1" max="60" value="6" style="width:120px"></label>'+
+    '<div class="small" style="margin-top:8px;color:#8a93a3">第二天刷新时会自动调整到 6 人：超过 6 人删掉多余的，不足 6 人补抽。</div>'+
+    '<div class="acts"><button class="btn" onclick="closeModal()">取消</button><button class="btn primary" onclick="talkBatchGo()">确定新增</button></div>';
+  $("#mmask").style.display="block";
+  setTimeout(()=>{const el=$("#tp-batch-n");if(el){el.focus();el.select()}},50);
+}
+async function talkBatchGo(){
+  const n=parseInt(($("#tp-batch-n").value||""),10);
+  if(!n||n<1){showToast("请填写新增人数（至少 1 人）",true);return}
+  try{
+    const j=await talkAct({action:"batch",roundId:TP_CUR,count:n});
+    closeModal();
+    const got=(j&&j.added!=null)?j.added:n;
+    showToast("已新增 "+got+" 位待谈同学"+(got<n?"（可抽的人数不足，已尽量补齐）":""));
   }catch(e){showToast(e.message||"操作失败",true)}
 }
 /* 新增谈话对象：搜姓名/学号 → 选中 → 填谈话内容 → 保存 = 新增谈话记录并记为已谈 */

@@ -1028,6 +1028,8 @@ def academic_follow(obj):
 # 一轮谈话 = 按开始日期起，每天从各班「没谈过」的学生里随机抽 1 人提醒跟进；
 # 当天没谈的任务自动顺延到之后每天继续出现；谈过的本轮内不再出现。
 TALKPLAN_FILE = "15_谈心谈话.json"
+# 每日待谈基准人数：学生共 6 个班，每天把待谈名单调整到这个数（多删少补）
+TP_DAILY = 6
 
 
 def _tp_load():
@@ -1091,39 +1093,84 @@ def _tp_open_sids(rd):
     return s
 
 
-def _tp_gen_day(rd, date):
-    """date 当天的抽取还没生成过 → 每班抽 1 人并持久化（同一天结果不变）。
+def _tp_carry(rd, date):
+    """date 当天及之前还没谈完的任务，按时间先后排（用于顺延与人数调整）。"""
+    out = []
+    for d in sorted(k for k in (rd.get("days") or {}) if k <= date):
+        for it in rd["days"][d].get("items", []):
+            if it.get("status") in ("pending", "postponed"):
+                out.append((d, it))
+    return out
 
-    规则：某个班之前抽的人还没谈，这个班当天就不抽新的（旧的顺延继续谈）；
-    谈完了（或之前没抽过）才抽新的。当天补谈完也不另外补抽，第二天再抽。
+
+def _tp_pick(rd, n, exclude, src="auto"):
+    """从各班未谈过、且不在待谈名单里的学生中挑 n 人。
+
+    先优先从「当前没有待谈任务」的班出人（尽量保持每班 1 人），不够再从所有班补；
+    班内随机。exclude 会被就地补充。
+    """
+    pool = rd.get("pool") or {}
+    done = {x["sid"] for x in rd.get("done", [])}
+    nm = _tp_name_map()
+    # 已有待谈任务的班：第一轮跳过，避免同一班出现两个人
+    busy_cls = {cls for cls, lst in pool.items() if any(s in exclude for s in (lst or []))}
+    queues = {}
+    for cls, lst in pool.items():
+        cand = [s for s in (lst or []) if s not in done and s not in exclude]
+        random.shuffle(cand)
+        queues[cls] = cand
+    picked = []
+    for order in ([c for c in pool if c not in busy_cls], list(pool)):
+        while len(picked) < n:
+            advanced = False
+            for cls in order:
+                if len(picked) >= n:
+                    break
+                q = queues.get(cls) or []
+                while q:
+                    sid = q.pop(0)
+                    if sid in exclude:
+                        continue
+                    picked.append({"sid": sid, "name": nm.get(sid, ""), "cls": cls,
+                                   "src": src, "status": "pending", "at": ""})
+                    exclude.add(sid)
+                    advanced = True
+                    break
+            if not advanced:      # 这一批可抽的班都抽不出人了
+                break
+        if len(picked) >= n:
+            break
+    return picked
+
+
+def _tp_normalize(rd, date):
+    """把 date 当天的待谈名单调整到 TP_DAILY 人（每天只做一次，幂等）。
+
+    昨天没谈完的顺延保留；超过基准就从最新加入的开始标记 dropped（不删记录，可回溯），
+    不足基准就按班轮流补抽新人。这样每天打开时待谈人数都会回到 6 人。
     """
     if rd.get("status") != "active" or date < rd.get("startDate", ""):
-        return
-    days = rd.setdefault("days", {})
-    if date in days:
-        return
-    done = {x["sid"] for x in rd.get("done", [])}
-    open_sids = _tp_open_sids(rd)
-    nm = _tp_name_map()
-    # 之前抽的还没谈的班 → 今天这个班不抽新的
-    busy_cls = set()
-    for d, day in days.items():
-        if d >= date:
-            continue
-        for it in day.get("items", []):
-            if it.get("status") in ("pending", "postponed"):
-                busy_cls.add(it.get("cls", ""))
-    items = []
-    for cls, pool in (rd.get("pool") or {}).items():
-        if cls in busy_cls:
-            continue
-        avail = [s for s in pool if s not in done and s not in open_sids]
-        if not avail:
-            continue
-        sid = random.choice(avail)
-        items.append({"sid": sid, "name": nm.get(sid, ""), "cls": cls,
-                      "src": "auto", "status": "pending", "at": ""})
-    days[date] = {"items": items}
+        return False
+    if rd.get("normalizedAt") == date:
+        return False
+    day = rd.setdefault("days", {}).setdefault(date, {"items": []})
+    carry = _tp_carry(rd, date)
+    if len(carry) > TP_DAILY:
+        now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+        for _d, it in carry[TP_DAILY:]:
+            it["status"] = "dropped"
+            it["droppedAt"] = now
+        carry = carry[:TP_DAILY]
+    need = TP_DAILY - len(carry)
+    if need > 0:
+        day["items"].extend(_tp_pick(rd, need, {it["sid"] for _d, it in carry}, src="refill"))
+    rd["normalizedAt"] = date
+    return True
+
+
+def _tp_gen_day(rd, date):
+    """兼容旧调用点：生成/调整 date 当天的待谈名单（等价于归一化）。"""
+    _tp_normalize(rd, date)
 
 
 def _tp_view(rd, date):
@@ -1159,8 +1206,9 @@ def talkplan_get():
     changed = False
     for rd in d["rounds"]:
         if rd.get("status") == "active":
-            _tp_gen_day(rd, today)
-            changed = True
+            # 每天首次打开把待谈名单调整到 TP_DAILY 人（顺延保留、多删少补，幂等）
+            if _tp_normalize(rd, today):
+                changed = True
     if changed:
         _tp_save(d)
     view = {str(rd["id"]): _tp_view(rd, today) for rd in d["rounds"] if rd.get("status") == "active"}
@@ -1248,6 +1296,25 @@ def talkplan_post(obj):
              "src": "extra", "status": "pending", "at": ""})
         _tp_save(d)
         return {"ok": True}
+    if act == "batch":
+        if rd.get("status") != "active":
+            raise ValueError("本轮谈话已结束，不能再新增")
+        try:
+            n = int(obj.get("count") or 0)
+        except Exception:
+            n = 0
+        if n < 1:
+            raise ValueError("请填写要新增的人数（至少 1 人）")
+        if n > 60:
+            raise ValueError("一次最多新增 60 人")
+        # 先确保当天已归一化，避免与顺延任务重复抽同一个人
+        _tp_normalize(rd, today)
+        added = _tp_pick(rd, n, _tp_open_sids(rd), src="batch")
+        if not added:
+            raise ValueError("全班已没有可新增的同学了（都已谈过或在待谈名单里）")
+        rd.setdefault("days", {}).setdefault(today, {"items": []})["items"].extend(added)
+        _tp_save(d)
+        return {"ok": True, "added": len(added), "requested": n}
     if act == "postpone":
         it = _tp_item(rd, str(obj.get("date") or today), str(obj.get("sid") or "").strip())
         it["status"] = "postponed"
