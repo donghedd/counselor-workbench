@@ -1,0 +1,81 @@
+<aside id="l543-panel" lang="zh-CN" aria-label="543台账填报工具">
+  <a id="skip-to-main" href="#main">跳至填报步骤</a>
+  <header id="panel-drag" class="panel-header">
+    <div class="panel-brand"><span class="brand-dot" aria-hidden="true"></span><h1>543台账填报</h1></div>
+    <div class="panel-actions">
+      <button id="panel-collapse" class="icon-button" type="button" aria-label="折叠面板" aria-expanded="true" aria-controls="panel-body" title="折叠面板">
+        <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="m5 12 5-5 5 5"/></svg>
+      </button>
+      <button id="panel-close" class="icon-button" type="button" aria-label="关闭面板" title="关闭面板">
+        <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg>
+      </button>
+    </div>
+  </header>
+  <div id="panel-body">
+    <div class="panel-tools">
+      <span>核对后再填报</span>
+      <div class="utility-actions">
+        <button id="download-template" class="text-button" type="button">下载模板</button>
+        <button id="help-toggle" class="text-button" type="button" aria-expanded="false" aria-controls="help">帮助</button>
+      </div>
+    </div>
+    <div id="help" class="help-content" hidden>
+      <strong>填报步骤</strong>
+      <ol><li>打开学校台账页面，点击“检测”识别类型并核对活动。</li><li>下载检测类型的模板，导入 Excel 并选择记录照片。</li><li>处理预检错误，确认后开始填报（走访寝室不查询学生）。</li></ol>
+      <p>进入其他台账页面后，请重新检测，并核对模板、记录和照片。</p>
+      <p>拖动标题栏移动面板，拖动边缘调整大小；右下角缩放柄也可用方向键调整。折叠不会清空已导入内容。</p>
+    </div>
+    <main id="main" tabindex="-1">
+      <section class="card" aria-labelledby="school-title">
+        <div class="card-header">
+          <h2 id="school-title"><span class="step-number">1</span>学校页面</h2>
+        </div>
+        <div class="detection-row">
+          <button id="refresh-page" class="button detect-button" type="button" aria-label="检测：只读取当前学校页面">检测</button>
+          <div id="page-detection" class="detection-result" role="status" aria-live="polite" aria-atomic="true"><span id="page-type">待检测</span><span id="activity-name" hidden></span></div>
+        </div>
+        <p id="page-hint" class="notice" role="status" hidden></p>
+      </section>
+      <section class="card" aria-labelledby="import-title">
+        <div class="card-header"><h2 id="import-title"><span class="step-number">2</span>导入</h2><span class="section-note">Excel + 照片</span></div>
+        <div class="import-row"><button id="pick-excel" class="button" type="button" aria-describedby="excel-name">选择 Excel</button><span id="excel-name" class="file-summary" role="status">未选择文件</span></div>
+        <div class="import-row image-import-row"><button id="pick-images" class="button" type="button">选择照片文件夹</button><label class="strict-images-check" for="strict-images" title="每条记录须有且只有一张同编号图片；使用照片组时，图片须位于对应子文件夹；不得有多余图片。"><input id="strict-images" type="checkbox"><span>严格一致</span></label><span id="image-count" class="file-summary" role="status">已选 0 张</span><button id="pick-images-files" class="text-button" type="button">多选照片</button></div>
+        <input id="excel-input" type="file" accept=".xlsx" hidden>
+        <input id="images-input" type="file" accept="image/*" webkitdirectory multiple hidden>
+        <input id="image-files-input" type="file" accept="image/*" multiple hidden>
+      </section>
+      <section class="card" aria-labelledby="preview-title">
+        <div class="card-header"><h2 id="preview-title"><span class="step-number">3</span>预检</h2><span class="section-note">核对后开始</span></div>
+        <div id="preflight-summary" class="summary-strip" aria-live="polite" aria-atomic="true"><span>共 <strong id="total-count">0</strong> 条</span><span>可填 <strong id="ready-count">0</strong> 条</span><span>错误 <strong id="error-count">0</strong> 条</span></div>
+        <div id="preview-scroll" class="preview-scroll" role="region" aria-label="预检记录，可左右滑动" tabindex="0">
+          <div id="preview-table" role="list" aria-label="导入记录及预检状态">
+            <div id="preview-head" class="preview-row preview-head" aria-hidden="true"><span>序号</span><span>姓名</span><span>日期</span><span>状态</span></div>
+            <div id="preview-body"><div id="preview-empty" class="empty-state" role="listitem">等待导入 Excel，记录将在此显示</div></div>
+          </div>
+        </div>
+        <p id="validation-errors" class="validation-errors" role="status" hidden>请到辅导员工作台进行预检</p>
+      </section>
+      <section class="card" aria-labelledby="execution-title">
+        <div class="card-header"><h2 id="execution-title"><span class="step-number">4</span>执行</h2><span id="execution-status" class="badge badge-neutral" role="status">尚未开始</span></div>
+        <label class="panel-check" for="fill-only">
+          <input type="checkbox" id="fill-only" />
+          <span>只填写，不提交（试填）</span>
+        </label>
+        <div class="execution-controls"><button id="start" class="button button-primary" type="button" disabled>开始填报</button><button id="stop" class="button" type="button" disabled>停止</button></div>
+        <div id="fill-only-hint" class="panel-hint" hidden>试填只处理第 1 条：填写完成后不会提交，请到学校页面核对。</div>
+        <div id="execution-progress" aria-live="polite" aria-atomic="true"><p id="progress-text">已处理 0/0</p><progress id="progress" max="1" value="0" aria-labelledby="progress-text">0%</progress></div>
+        <h3 id="results-title">逐条结果</h3>
+        <ul id="results" class="results" aria-labelledby="results-title" aria-live="polite" aria-relevant="additions text"><li id="results-empty" class="empty-state">尚未开始</li></ul>
+      </section>
+    </main>
+    <footer class="footer-notice">填报期间请勿切换或关闭学校页面</footer>
+  </div>
+  <div class="resize-edge" data-resize="n" aria-hidden="true"></div>
+  <div class="resize-edge" data-resize="e" aria-hidden="true"></div>
+  <div class="resize-edge" data-resize="s" aria-hidden="true"></div>
+  <div class="resize-edge" data-resize="w" aria-hidden="true"></div>
+  <div class="resize-corner" data-resize="nw" aria-hidden="true"></div>
+  <div class="resize-corner" data-resize="ne" aria-hidden="true"></div>
+  <div class="resize-corner" data-resize="sw" aria-hidden="true"></div>
+  <button class="resize-corner" data-resize="se" type="button" aria-label="调整面板大小，使用方向键调整" title="拖动调整大小，或使用方向键"></button>
+</aside>

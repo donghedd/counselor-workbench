@@ -166,14 +166,15 @@ def _prepare():
     if not os.path.isdir(data_dir):
         return False
 
-    if not os.path.exists(DASH):
-        _log("首次运行，正在生成看板…")
-        try:
+    try:
+        from server import dashboard_needs_rebuild
+        if dashboard_needs_rebuild(APP_HOME):
+            _log("首次运行或模板更新，正在生成看板…")
             import build
             build.main()
-        except Exception:
-            _log("看板生成失败：\n" + traceback.format_exc())
-            return False
+    except Exception:
+        _log("看板生成失败：\n" + traceback.format_exc())
+        return False
     return True
 
 
@@ -206,6 +207,18 @@ def _safe_name(name):
 
 class _JsApi:
     """给页面提供的少量本地能力（WebView2 默认禁止浏览器下载，这里直接落盘）。"""
+
+    def choose_directory(self):
+        """只返回用户明确选择的目录；取消/不可用返回空字符串。"""
+        try:
+            import webview
+            if not webview.windows:
+                return ""
+            folder_type = webview.FileDialog.FOLDER if hasattr(webview, "FileDialog") else webview.FOLDER_DIALOG
+            selected = webview.windows[0].create_file_dialog(folder_type, directory="", allow_multiple=False)
+            return str(selected[0]) if selected else ""
+        except Exception:
+            return ""
 
     def save_bytes(self, filename, b64):
         name = _safe_name(filename)

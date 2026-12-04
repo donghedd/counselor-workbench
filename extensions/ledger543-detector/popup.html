@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>543页面检测</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="popup-head">
+    <span class="brand-mark" aria-hidden="true">543</span>
+    <div><h1>543页面检测</h1><p>检测与自动填报 · 不新建窗口</p></div>
+  </header>
+  <main>
+    <div class="connection-row"><span class="section-label">本机工作台连接</span><span id="connection-status" class="connection-status">未配对</span></div>
+    <p class="intro">在工作台的「检测扩展」中生成配对码，填写下方两项后连接。</p>
+    <div class="pair-form">
+      <label for="workbench-url">本机工作台地址</label>
+      <input id="workbench-url" type="text" value="http://127.0.0.1:8787" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="address-help">
+      <p id="address-help" class="field-help">填写工作台中显示的本机地址，不是学校网址。</p>
+      <label for="pair-code">8位配对码</label>
+      <input id="pair-code" type="text" maxlength="8" minlength="8" pattern="[A-Za-z0-9]{8}" placeholder="输入工作台生成的配对码" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="code-help">
+      <p id="code-help" class="field-help">有效期120秒。不是学校登录密码。</p>
+      <button id="pair-button" type="button">配对本机工作台</button>
+    </div>
+    <p id="status" class="status" role="status" aria-live="polite" aria-atomic="true">尚未连接。配对后，请回到工作台点击「检测是否已打开543页面」。</p>
+    <section class="execution" aria-labelledby="execution-heading">
+      <h2 id="execution-heading">连接自动填报</h2>
+      <p>先自行打开学校543页并登录，再切换到目标标签页，点击下方按钮。</p>
+      <select id="execution-targets" aria-label="选择当前标签页中的543目标页面" hidden></select>
+      <button id="connect-execution-button" type="button">连接当前543页</button>
+      <p id="execution-status" class="execution-status" role="status" aria-live="polite" aria-atomic="true">尚未请求连接。以工作台显示的真实连接状态为准；连接不代表已经提交。</p>
+      <p class="execution-warning">连接会在当前543页面中切换活动与表单，不新建窗口。提交前须回到工作台预检并确认，填报时请勿关闭标签页、切换账号或活动。</p>
+    </section>
+    <section class="privacy" aria-label="检测与自动填报范围说明">
+      <h2>检测与填报，分别授权</h2>
+      <p>仅检测时，检查标签页及内嵌页面（iframe），不读取页面内容或学校账号，也不跳转网站。</p>
+      <p>主动连接自动填报后，扩展会读取必要的账号、活动与学生信息进行核对，并按 Excel 填表、上传照片。只有工作台明确确认后才正式提交，不提交测试记录。</p>
+      <p>1.1.0版：更新文件后，请在扩展管理页重新加载扩展，允许在学校页面填表与上传。扩展不会新建浏览器窗口。</p>
+    </section>
+  </main>
+  <footer>配对码仅用于连接本机工作台，不向学校发送。</footer>
+  <script src="popup.js"></script>
+</body>
+</html>

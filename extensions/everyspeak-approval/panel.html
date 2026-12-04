@@ -1,0 +1,47 @@
+<details id="approval-root" lang="zh-CN" data-state="idle" open>
+  <summary class="approval-heading" title="点击折叠或展开审核面板">
+    <span class="approval-brand-mark" aria-hidden="true">讲</span>
+    <span class="approval-heading-copy"><strong>人人能讲3分钟</strong><span>批量审核助手</span></span>
+    <span class="approval-fold-label">折叠</span>
+    <svg class="approval-chevron" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+  </summary>
+
+  <div class="approval-body">
+    <div class="approval-filter-row">
+      <span class="approval-label">页面筛选</span>
+      <span id="approval-filter" class="approval-filter" data-state="unknown">待核对：待辅导员审核</span>
+      <button id="approval-scan" class="approval-text-button" type="button">重新检测</button>
+    </div>
+
+    <div class="approval-scope-row"><span>持续处理待审队列直至清空（后续记录自动补位）</span></div>
+
+    <div class="approval-overview">
+      <div class="approval-count-block"><strong id="approval-count">0</strong><span>待审总数</span></div>
+      <div class="approval-progress-block">
+        <div class="approval-progress-heading"><span>已完成</span><span id="approval-progress-text">尚未开始</span></div>
+        <progress id="approval-progress" value="0" max="1" aria-label="本轮审核进度">0%</progress>
+      </div>
+    </div>
+
+    <div class="approval-current-row"><span class="approval-label">当前项目</span><span id="approval-current">尚未选择项目</span></div>
+
+    <p id="approval-status" class="approval-status" role="status" aria-live="polite" aria-atomic="true">请先检测页面，核对“待辅导员审核”筛选与待审总数。</p>
+    <div class="approval-uncertain" role="alert">
+      <strong>结果不明，已停止</strong>
+      <span>不会自动重试或续跑。请到页面核对本条结果，重新检测后再决定是否启动。</span>
+    </div>
+
+    <p id="approval-confirm-hint" class="approval-confirm-hint">将逐条通过“待辅导员审核”队列，后续记录自动补位，直至队列清空。请先确认有审核权限且材料属实。</p>
+
+    <div class="approval-actions">
+      <button id="approval-start" class="approval-button approval-button-primary" type="button" aria-describedby="approval-confirm-hint approval-timing" disabled>启动批量审核</button>
+      <button id="approval-stop" class="approval-button approval-button-stop" type="button" disabled>停止</button>
+    </div>
+    <p id="approval-timing" class="approval-timing"><span class="approval-clock" aria-hidden="true"></span>每次审批至少等待 3 秒；结果不明即停止。</p>
+
+    <details class="approval-log-details">
+      <summary>本轮记录<span>仅显示申请编号与处理状态</span></summary>
+      <ol id="approval-log" class="approval-log" aria-label="本轮逐条审核记录" aria-live="polite" aria-relevant="additions text"><li class="approval-log-empty">暂无记录</li></ol>
+    </details>
+  </div>
+</details>

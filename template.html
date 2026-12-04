@@ -100,7 +100,13 @@ main{padding:22px 26px;max-width:1440px;width:100%;margin:0 auto}
 .kv-form label b{color:var(--txt);font-weight:600}
 .kv-form input,.kv-form select{padding:6px 9px;border:1px solid var(--line);border-radius:7px;font-size:13px;outline:none;background:#fff}
 .kv-form input:focus,.kv-form select:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(42,91,215,.12)}
-@media(max-width:640px){.kv-form{grid-template-columns:1fr}}
+@media(max-width:640px){
+  .kv-form{grid-template-columns:1fr}
+  header{flex-direction:column;align-items:stretch}
+  #gsearch{width:100%;min-width:0}
+  .hd-acts{flex:0 1 auto;flex-wrap:wrap;justify-content:flex-end;min-width:0;width:100%}
+  .hd-acts .btn{flex:0 0 auto;white-space:nowrap}
+}
 .xls-sec{display:flex;align-items:center;gap:10px;margin:14px 0 8px;font-size:13px;flex-wrap:wrap}
 .xls-sec .sp{margin-left:auto;display:flex;gap:6px}
 .xls-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -539,6 +545,58 @@ nav .tab.active + .subnav{display:flex}
 .fp-tbl + .fp-tbl{margin-top:8px}
 .fp-done td{background:#f5fbf7}
 @media(max-width:900px){.upd-bar .upd-notes{display:none}}
+/* ---------- 543 台账：扩展地址、模板与Excel检测 ---------- */
+#gv-ledger543 [hidden]{display:none!important}
+.l543-head{margin:3px 0 20px}
+.l543-head h2{font-size:25px;letter-spacing:-.6px;font-weight:650;margin:4px 0 7px;line-height:1.3}
+.l543-eyebrow{font-size:11px;font-weight:600;letter-spacing:.12em;color:var(--blue)}
+.l543-muted{color:var(--sub);font-size:12px;line-height:1.8}
+#gv-ledger543 .panel{padding:20px;overflow:visible;margin-bottom:16px}
+/* 数字学工 → 人人能讲三分钟：静态说明页，沿用 543 的卡片风格 */
+#gv-everyspeak [hidden]{display:none!important}
+#gv-everyspeak .panel{padding:20px;overflow:visible;margin-bottom:16px}
+#gv-everyspeak .l543-install li{margin-bottom:7px;line-height:1.8}
+.l543-section{display:flex;align-items:center;gap:10px;margin-bottom:17px}
+.l543-section h3{font-size:14px;font-weight:600}
+.l543-step{display:inline-flex;align-items:center;justify-content:center;flex:none;width:27px;height:27px;border-radius:8px;background:var(--blue-bg);color:var(--blue);font-size:12px;font-weight:700}
+.l543-section .btn{margin-left:auto;font-size:12px}
+.l543-label{display:block;margin:16px 0 7px;font-size:12.5px;font-weight:600}
+.l543-file{display:flex;align-items:center;gap:12px;padding:13px;border:1px dashed #cbd7ef;border-radius:9px;background:#f8faff;min-width:0}
+.l543-file>div{flex:1;min-width:0}
+#l543-file-name{display:block;font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.l543-path{display:flex;gap:8px;align-items:stretch}
+.l543-path>input{width:100%;min-width:0;flex:1;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:12.5px;background:#fff;color:var(--txt)}
+.l543-path .btn{flex:none;white-space:nowrap}
+.l543-strict{display:inline-flex;align-items:center;gap:6px;flex:none;min-height:32px;padding:0 3px;font-size:12.5px;white-space:nowrap;cursor:pointer}
+.l543-strict input{width:15px;height:15px;margin:0;accent-color:var(--blue);cursor:inherit}
+.l543-strict input:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+.l543-strict:has(input:disabled){color:var(--sub);opacity:.55;cursor:not-allowed}
+.l543-note{padding:11px 13px;background:var(--blue-bg);color:#405b87;border-radius:8px;font-size:12px;line-height:1.8;margin-top:12px}
+.l543-note b{color:#274b85}
+.l543-prepare-foot{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:17px 0}
+.l543-install{margin:14px 0;padding-left:20px;color:var(--sub);font-size:12.5px;line-height:1.9}
+.l543-types{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px}
+.l543-type{padding:7px 15px;border:1px solid var(--line);border-radius:8px;background:#fff;font:inherit;font-size:12.5px;color:var(--txt);cursor:pointer}
+.l543-type.is-active{border-color:var(--blue);background:var(--blue-bg);color:var(--blue);font-weight:600}
+.l543-type:disabled{color:#a7b0c0;background:#f7f8fa;cursor:not-allowed}
+#gv-ledger543 .btn:disabled{opacity:.45;cursor:not-allowed;pointer-events:none}
+#gv-ledger543 .btn.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+.l543-feedback{font-size:12px;line-height:1.8;color:var(--sub);margin:10px 0;overflow-wrap:anywhere;white-space:pre-line}
+.l543-feedback.error{color:var(--red)}
+.l543-filters{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.l543-filter{display:inline-flex;align-items:center;gap:7px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:#fff;font:inherit;font-size:12px;color:var(--sub);cursor:pointer}
+.l543-filter.is-active{border-color:var(--blue);background:var(--blue-bg);color:var(--blue);font-weight:600}
+.l543-filter:hover{border-color:var(--blue)}
+.l543-filter:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+.l543-filter-count{font-variant-numeric:tabular-nums;background:rgba(105,125,155,.1);padding:0 5px;border-radius:4px;min-width:18px;text-align:center}
+.l543-table-wrap{max-width:100%;max-height:440px;overflow:auto;border:1px solid var(--line);border-radius:9px}
+.l543-table{width:100%;min-width:860px;table-layout:fixed}
+.l543-table td{white-space:normal;overflow-wrap:anywhere;vertical-align:top;font-size:12px;padding:10px}
+.l543-table th{padding:9px 10px}
+.l543-table .l543-explanation{white-space:pre-line;line-height:1.8;color:var(--red)}
+.l543-table .l543-explanation.is-ready{color:var(--sub)}
+.l543-table .tag{font-size:11px;white-space:normal}
+@media(max-width:640px){.l543-head h2{font-size:22px}#gv-ledger543 .panel{padding:15px}.l543-path,.l543-file{flex-wrap:wrap}.l543-path>input{flex-basis:100%}}
 </style>
 </head>
 <body>
@@ -578,9 +636,21 @@ nav .tab.active + .subnav{display:flex}
         <svg viewBox="0 0 24 24"><path d="m3.4 10.4 8.6-6.8 8.6 6.8V19a2 2 0 0 1-2 2H5.4a2 2 0 0 1-2-2v-8.6Z"/><path d="M9.6 21v-6.2h4.8V21"/></svg>
         <span>外住</span><span class="badge" id="bn-wz">—</span>
       </div>
+      <div class="tab" data-p="grad" data-gnav="infomatch" title="信息匹配 · 表格补全" style="display:none">
+        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11M15 9v11"/><path d="m10.8 13.2 1.5 1.5 3.2-3.2"/></svg>
+        <span>信息匹配</span>
+      </div>
       <div class="tab" data-p="grad" data-gnav="talk" title="谈心谈话" style="display:none">
         <svg viewBox="0 0 24 24"><path d="M21 11.6a8.4 8.4 0 0 1-8.6 8.2c-1.3 0-2.5-.3-3.6-.8L3.2 20l1.1-4.2A8.2 8.2 0 1 1 21 11.6Z"/><path d="M8.4 10.4h.01M12.4 10.4h.01M16.4 10.4h.01"/></svg>
         <span>谈心谈话</span><span class="badge" id="bn-talk">—</span>
+      </div>
+      <div class="tab" data-p="grad" data-gnav="ledger543" title="数字学工" style="display:none">
+        <svg viewBox="0 0 24 24"><rect x="3.4" y="4.6" width="17.2" height="14.8" rx="2"/><path d="M3.4 9.6h17.2M9 9.6v9.8"/><path d="m12.6 13.6 1.6 1.6 3-3.2"/></svg>
+        <span>数字学工</span>
+      </div>
+      <div class="subnav" id="digital-subnav">
+        <span class="subnav-i active" data-dtab="ledger543" onclick="goDigital('ledger543')">543台账</span>
+        <span class="subnav-i" data-dtab="everyspeak" onclick="goDigital('everyspeak')">人人能讲三分钟</span>
       </div>
       <div class="tab" data-p="grad" data-gnav="study" title="学业">
         <svg viewBox="0 0 24 24"><path d="M12 6.4S9.6 4.4 4 4.4v13.2c5.6 0 8 2 8 2s2.4-2 8-2V4.4c-5.6 0-8 2-8 2Z"/><path d="M12 6.4v13.2"/></svg>
@@ -698,10 +768,110 @@ nav .tab.active + .subnav{display:flex}
           <div class="panel" id="grad-waizhu"></div>
         </div>
 
+        <!-- 信息匹配：独立界面（菜单栏在谈心谈话上方） -->
+        <div class="gview" id="gv-infomatch" style="display:none">
+          <h2 class="sec">信息匹配</h2>
+          <div class="panel" style="margin-bottom:14px">
+            <div style="font-size:14px;font-weight:600;margin-bottom:8px">① 上传表格</div>
+            <p class="small" style="margin-bottom:12px;line-height:1.8">上传一个包含「学号」列的表格（.xlsx / .xlsm / .csv）。系统按学号从带班学生里匹配信息，<b>只在最前面补上缺失的姓名 / 专业 / 班级列</b>，原有列、原有顺序和原有内容一律不变。</p>
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+              <input id="im-file" type="file" accept=".xlsx,.xlsm,.csv" onchange="infoMatchPicked(this)" style="flex:1 1 320px;max-width:420px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:#fbfcfe;font:inherit;font-size:13px;color:var(--txt)">
+              <button class="btn primary" id="im-go" onclick="infoMatchGo()">生成并下载</button>
+            </div>
+            <div id="im-file-tip" class="small" style="color:#8a93a3;margin-top:8px">支持 .xlsx / .xlsm / .csv，最大 12 MB</div>
+          </div>
+          <div class="panel" style="margin-bottom:14px">
+            <div style="font-size:14px;font-weight:600;margin-bottom:8px">② 规则说明</div>
+            <div class="small" style="line-height:1.9;color:#4a5568">
+              · 专业列填专业全称（软件工程 / 网络空间安全）；<br>
+              · 班级列填「专业全称 + 年级2位 + 班号2位」，如 软件工程2301、网络空间安全2302（即 软件工程23级1班）；<br>
+              · 学号不在带班范围内的行，补充的三列留空；<br>
+              · 是否包含全部同学按<b>学号集合</b>判断：重复出现、带班范围外的学号都不算；<br>
+              · 若有同学未出现，生成 Sheet2：姓名 / 学号 / 专业 / 班级，按 班级、学号 排序；全部出现时不生成 Sheet2。
+            </div>
+          </div>
+          <div class="panel" id="im-result-panel" style="display:none">
+            <div style="font-size:14px;font-weight:600;margin-bottom:8px">③ 本次结果</div>
+            <div id="im-result"></div>
+          </div>
+        </div>
+
         <!-- 谈心谈话 -->
         <div class="gview" id="gv-talk" style="display:none">
           <h2 class="sec">谈心谈话</h2>
           <div id="talk-root"></div>
+        </div>
+
+        <!-- 543 台账：仅编辑模式；不修改本地谈心谈话功能 -->
+        <div class="gview" id="gv-ledger543" style="display:none">
+          <div class="l543-head"><div class="l543-eyebrow">学校台账 · Excel检测</div><h2>543台账</h2></div>
+          <div class="l543-types" role="group" aria-label="台账类型">
+            <button class="l543-type is-active" id="l543TypeTalk" type="button" aria-pressed="true" onclick="ledger543Kind('talk')">谈心谈话</button>
+            <button class="l543-type" id="l543TypeDorm" type="button" aria-pressed="false" onclick="ledger543Kind('dorm')">走访寝室</button>
+            <button class="l543-type" id="l543TypeHome" type="button" aria-pressed="false" onclick="ledger543Kind('family')">家校联系</button>
+          </div>
+          <div class="panel">
+            <div class="l543-section"><span class="l543-step">01</span><h3>扩展插件</h3></div>
+            <label class="l543-label" for="l543ExtPath">扩展文件夹</label>
+            <div class="l543-path"><input id="l543ExtPath" type="text" value="__LEDGER543_EXT__" readonly><button class="btn" id="l543CopyPath" onclick="ledger543CopyPath()">复制路径</button><button class="btn" id="l543OpenExt" onclick="ledger543OpenExt()">打开扩展文件夹</button></div>
+            <ol class="l543-install"><li>在 Edge 打开 <code>edge://extensions/</code>。</li><li>打开“开发人员模式”。</li><li>点击“加载解压缩的扩展”，选择上面的目录。</li></ol>
+            <p class="l543-muted">安装步骤见上方；如需改动扩展，只需在扩展页点“重新加载”。</p>
+            <p id="l543-extension-feedback" class="l543-feedback" role="status" aria-live="polite" hidden></p>
+          </div>
+          <div class="panel">
+            <div class="l543-section"><span class="l543-step">02</span><h3>下载模板</h3><button class="btn" id="l543Template" onclick="ledger543Template()">下载 .xlsx 模板</button></div>
+             <p class="l543-muted" id="l543-template-hint">下载所选类型模板，填写真实记录。</p>
+            <p id="l543-template-feedback" class="l543-feedback" role="status" aria-live="polite" hidden></p>
+          </div>
+          <div class="panel">
+            <div class="l543-section"><span class="l543-step">03</span><h3>Excel 检测</h3></div>
+            <label class="l543-label" id="l543-file-label" for="l543File">谈心谈话表格</label>
+            <div class="l543-file"><div><span id="l543-file-name">尚未选择表格</span><span class="l543-muted">请使用本页模板，支持 .xlsx 文件</span></div><button class="btn" id="l543PickFile" onclick="document.getElementById('l543File').click()">选择 Excel</button></div>
+            <input type="file" id="l543File" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onchange="ledger543File(this)" aria-label="选择谈心谈话 Excel 表格" hidden>
+            <label class="l543-label" for="l543Dir">图片文件夹路径</label>
+            <div class="l543-path"><input type="text" id="l543Dir" placeholder="例如：D:\谈心谈话照片" autocomplete="off" spellcheck="false" oninput="ledger543Invalidate()"><button class="btn" id="l543PickDir" onclick="ledger543ChooseDir()">选择文件夹</button><label class="l543-strict" for="l543StrictImages" title="每条记录须有且只有一张同编号图片；使用照片组时，图片须位于对应子文件夹；不得有多余图片。"><input type="checkbox" id="l543StrictImages" onchange="ledger543Invalidate()"><span>严格一致</span></label></div>
+            <div class="l543-prepare-foot"><button class="btn primary" id="l543Preview" onclick="ledger543Preview()" disabled>预检</button></div>
+            <p id="l543-preview-feedback" class="l543-feedback" role="status" aria-live="polite" hidden></p>
+            <div id="l543-filters" class="l543-filters" role="group" aria-label="筛选预检结果" hidden>
+              <button type="button" class="l543-filter is-active" data-l543-filter="all" aria-pressed="true" onclick="ledger543Filter('all')">全部<span class="l543-filter-count">0</span></button>
+              <button type="button" class="l543-filter" data-l543-filter="ready" aria-pressed="false" onclick="ledger543Filter('ready')">预检成功<span class="l543-filter-count">0</span></button>
+              <button type="button" class="l543-filter" data-l543-filter="error" aria-pressed="false" onclick="ledger543Filter('error')">预检错误<span class="l543-filter-count">0</span></button>
+            </div>
+            <div id="l543Rows"><div class="empty">选择表格并指定图片文件夹后，点击预检。</div></div>
+          </div>
+        </div>
+
+        <!-- 人人能讲三分钟：只放插件链接与使用教程，不在此发起审批 -->
+        <div class="gview" id="gv-everyspeak" style="display:none">
+          <div class="l543-head"><div class="l543-eyebrow">数字学工 · 审批助手</div><h2>人人能讲三分钟</h2></div>
+          <div class="panel">
+            <div class="l543-section"><span class="l543-step">01</span><h3>插件链接</h3></div>
+            <label class="l543-label" for="esExtPath">扩展文件夹</label>
+            <div class="l543-path"><input id="esExtPath" type="text" value="__EVERYSPEAK_EXT__" readonly><button class="btn" onclick="everyspeakCopyPath()">复制路径</button><button class="btn" onclick="everyspeakOpenExt()">打开扩展文件夹</button></div>
+            <ol class="l543-install">
+              <li>在 Edge 打开 <code>edge://extensions/</code>。</li>
+              <li>打开「开发人员模式」。</li>
+              <li>点「加载解压缩的扩展」，选择上面的目录。</li>
+              <li>出现「人人能讲3分钟 · 审批助手」卡片即安装成功；插件更新后在卡片点「重新加载」，再刷新学校页面。</li>
+            </ol>
+            <p class="l543-muted">插件随安装包放在 <code>extensions/everyspeak-approval</code>，但浏览器扩展不会自动装进 Edge，需按上面步骤手动加载一次。完整说明见随包的「人人能讲3分钟审批插件.md」。</p>
+            <p id="es-ext-feedback" class="l543-feedback" role="status" aria-live="polite" hidden></p>
+          </div>
+          <div class="panel">
+            <div class="l543-section"><span class="l543-step">02</span><h3>使用教程</h3></div>
+            <ol class="l543-install">
+              <li>登录数字学工平台，从办事大厅进入「人人能讲3分钟 → 申请审核」。不要把内嵌页网址直接粘到地址栏。</li>
+              <li>在右上角审批面板点「重新检测」。插件会把学校筛选切至「待辅导员审核」并读取待审队列；若原本没有待审核项会直接显示「已完成」，无需启动。</li>
+              <li>核对数量和材料，再点「启动批量审核」，阅读并确认启动提示。整批审核后待审清空，显示「已完成」。</li>
+              <li>插件按待审顺序逐条打开审批详情、勾选真实性声明、填写审批意见「通过」、点击学校的「通过」和确认。只有收到学校对应申请 <code>isok=true</code> 的明确回执并回到更新后的列表，才会开始下一条；批准后该申请退出待审筛选，后续记录补位，直到待审列表清空。</li>
+              <li>每次审批请求至少间隔 3 秒；「停止」会在当前条结果处理完之后生效。页面变化、学校失败、结果不明、断线或无法验证的弹层均停止，不会自动重试该申请。</li>
+            </ol>
+            <p class="l543-muted"><b>范围限制：</b>插件始终停留在「待辅导员审核」筛选的第 1 页，依赖批准后的自动补位持续处理；若页码被改变、队列中途变序、缺行或内容变化会停止，不会自行翻页。3 秒限速只约束本扩展实例，无法限制其他设备或手工审批。关闭标签、刷新或扩展重载不会自动恢复上次批次；对未知结果先到学校核对，不要改编号重试。</p>
+            <p class="l543-muted"><b>审核责任：</b>插件会替使用者点击「我已认真审核上述信息属实」。请只在确有审核权限、已核实本页材料并愿意承担该声明时启动。一次批量启动不能替代对材料真实性的核查。</p>
+            <p class="l543-muted"><b>批次锁：</b><code>BATCH_LOCKED</code> 表示另一批次仍持有运行锁，不要通过清空扩展存储来绕过。若另一个窗口确实还在审批，请先在那个窗口停止，等待当前记录结束后再操作。更新时在扩展卡片点「重新加载」，再刷新学校页面、重新进入审核列表并点「重新检测」。</p>
+            <p class="l543-muted"><b>验证边界：</b>5 秒限速的早期版本已在本地合成数据上验收（8 条按序处理至队列清空、每条只发一次请求、首条明确拒绝即停止）；当前 3 秒限速已通过本地定点回归，尚未重新做真实浏览器计时验收。开发期提交测试只在虚构页面和本地隔离环境执行，真实学校仅核对筛选、详情控件与确认弹层，弹层已取消，没有实际提交测试申请。第一次正式使用建议先在权限允许且已审核的极小批次内观察并确认结果。</p>
+          </div>
+          <p class="l543-muted" style="margin-top:4px">本页只提供插件链接与使用教程，审批操作全部在 Edge 扩展面板中完成。</p>
         </div>
 
         <!-- 学业 -->
@@ -1939,6 +2109,67 @@ async function talkBatchGo(){
     showToast("已新增 "+got+" 位待谈同学"+(cond?"（"+cond+"）":"")+(got<n?"，可抽的人数不足，已尽量补齐":""));
   }catch(e){showToast(e.message||"操作失败",true)}
 }
+/* ---------- 信息匹配（独立界面） ---------- */
+let IM_LAST=null;
+function infoMatchRender(){
+  const p=$("#im-result-panel");if(!p)return;
+  if(!IM_LAST){p.style.display="none";return}
+  const s=IM_LAST.stats||{},list=IM_LAST.missingList||[],add=s.added||[];
+  const items=[
+    ["生成文件",IM_LAST.filename||"—"],
+    ["补充的列",add.length?add.join("、"):"无（原表已齐全）"],
+    ["表格行数",(s.rows||0)+" 行"],
+    ["匹配到带班同学",(s.matched||0)+" 行"],
+    ["带班范围外",(s.outOfScope||0)+" 行（补充列留空）"],
+    ["重复学号",(s.duplicate||0)+" 行"],
+    ["未出现同学",(s.missing||0)+" 人"+(s.missing?"（已写入 Sheet2）":"（不生成 Sheet2）")]
+  ];
+  let h='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin-bottom:12px">'+
+    items.map(x=>'<div style="background:#f8faff;border-radius:9px;padding:9px 12px"><div class="small" style="color:var(--sub)">'+esc(x[0])+'</div><b style="font-size:13px">'+esc(String(x[1]))+'</b></div>').join("")+'</div>';
+  if(list.length){
+    h+='<div class="small" style="margin-bottom:6px;color:var(--sub)">Sheet2 预览（共 '+list.length+' 人，按班级、学号排序）：</div>'+
+      '<div style="overflow:auto;max-height:320px;border:1px solid var(--line);border-radius:9px">'+
+      '<table style="width:100%;border-collapse:collapse;font-size:12.5px"><thead><tr style="background:#f6f8fc">'+
+      ["姓名","学号","专业","班级"].map(t=>'<th style="text-align:left;padding:7px 10px;border-bottom:1px solid var(--line)">'+t+'</th>').join("")+
+      '</tr></thead><tbody>'+list.map(r=>'<tr>'+r.map(c=>'<td style="padding:6px 10px;border-bottom:1px solid #eef1f6">'+esc(String(c))+'</td>').join("")+'</tr>').join("")+
+      '</tbody></table></div>';
+  }else{
+    h+='<div class="small" style="color:var(--sub)">表格里已包含全部带班同学，未生成 Sheet2。</div>';
+  }
+  $("#im-result").innerHTML=h;
+  p.style.display="";
+}
+function infoMatchPicked(el){
+  const f=el&&el.files[0],tip=$("#im-file-tip");
+  if(tip)tip.textContent=f?("已选择："+f.name+"（"+(f.size/1024).toFixed(1)+" KB）"):"支持 .xlsx / .xlsm / .csv，最大 12 MB";
+}
+function imB64ToBlob(b64){
+  const bin=atob(b64),arr=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);
+  return new Blob([arr],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+}
+async function infoMatchGo(){
+  const fEl=$("#im-file"),btn=$("#im-go");
+  const f=fEl&&fEl.files[0];
+  if(!f){showToast("请先选择表格文件",true);return}
+  const old=btn.textContent;btn.disabled=true;btn.textContent="生成中…";
+  try{
+    const b64=await blobToBase64(f);
+    const r=await fetch("/api/infomatch",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({name:f.name,data:b64})});
+    if(r.status===404)throw new Error("当前运行的是旧版服务，请关闭黑色命令行窗口后重新打开工作台");
+    const j=await r.json();
+    if(!j.ok)throw new Error(j.error||"生成失败");
+    const res=await saveBlobFile(imB64ToBlob(j.data),j.filename);
+    if(!res.ok){showToast(res.msg||"保存失败",true);return}
+    IM_LAST=j;infoMatchRender();
+    const s=j.stats||{};
+    showToast("已生成 "+res.name+"｜补列 "+(s.added||[]).length+" 列｜匹配 "+s.matched+" 行"+
+      (s.missing?"｜Sheet2 缺 "+s.missing+" 人":"｜全部同学都已出现"));
+    const p=$("#im-result-panel");if(p)p.scrollIntoView({behavior:"smooth",block:"nearest"});
+  }catch(e){showToast(e.message||"生成失败",true)}
+  finally{btn.disabled=false;btn.textContent=old}
+}
 /* 新增谈话对象：搜姓名/学号 → 选中 → 填谈话内容 → 保存 = 新增谈话记录并记为已谈 */
 let TP_ADD_SID="";
 function talkAddModal(){
@@ -2006,21 +2237,205 @@ async function talkFinish(){
   try{await talkAct({action:"finish",roundId:TP_CUR});showToast("本轮已结束")}catch(e){showToast(e.message||"操作失败",true)}
 }
 
-const GNAV={all:"gv-all",class:"gv-board",committee:"gv-committee",dest:"gv-board",room:"gv-board",waizhu:"gv-waizhu",talk:"gv-talk",study:"gv-study"};
+/* ================= 543 台账（仅模板与本地Excel预检） ================= */
+const L543={kind:"talk",revision:0,file:null,preview:null,filter:"all",busy:"",notices:{},lastTable:""};
+const L543_TYPES={
+  talk:{id:"l543TypeTalk",name:"谈心谈话"},
+  dorm:{id:"l543TypeDorm",name:"走访寝室"},
+  family:{id:"l543TypeHome",name:"家校联系"}
+};
+function ledger543Kind(kind){
+  if(!EDIT||!Object.prototype.hasOwnProperty.call(L543_TYPES,kind)||kind===L543.kind)return;
+  L543.kind=kind;L543.revision++;L543.busy="";L543.file=null;$("#l543File").value="";
+  L543.preview=null;L543.filter="all";delete L543.notices.preview;delete L543.notices.template;ledger543Render();
+}
+function ledger543List(v){return v==null?[]:Array.isArray(v)?v:[v]}
+function ledger543Text(v){
+  if(v==null)return "";
+  if(Array.isArray(v))return v.map(ledger543Text).filter(Boolean).join("、");
+  if(typeof v==="object")return String(v.message||v.name||v.filename||v.path||v.id||JSON.stringify(v));
+  return String(v);
+}
+function ledger543Rows(v){return Array.isArray(v)?v.filter(r=>r&&typeof r==="object"):[]}
+function ledger543Notice(text,error,area="preview"){L543.notices[area]={text:text||"",error:!!error};ledger543Render()}
+function ledger543Filter(filter){
+  if(!EDIT||!L543.preview||!["all","ready","error"].includes(filter))return;
+  L543.filter=filter;ledger543Render();
+}
+function ledger543Render(){
+  if(!EDIT)return;
+  const locked=!!L543.busy,p=L543.preview,rows=ledger543Rows(p&&p.rows),type=L543_TYPES[L543.kind];
+  Object.keys(L543_TYPES).forEach(kind=>{const btn=$("#"+L543_TYPES[kind].id),active=kind===L543.kind;btn.classList.toggle("is-active",active);btn.setAttribute("aria-pressed",String(active))});
+  $("#l543-file-label").textContent=type.name+"表格";
+  $("#l543File").setAttribute("aria-label","选择"+type.name+" Excel 表格");
+   $("#l543-template-hint").textContent="下载"+type.name+"模板，填写真实记录。";
+  $("#l543Dir").placeholder="例如：D:\\"+type.name+"照片";
+  $("#l543-file-name").textContent=L543.file?L543.file.name:"尚未选择表格";
+  ["l543PickFile","l543File","l543Dir","l543PickDir","l543StrictImages"].forEach(id=>$("#"+id).disabled=locked);
+  $("#l543Preview").disabled=locked||!L543.file||!$("#l543Dir").value.trim();
+  $("#l543Preview").textContent=L543.busy==="preview"?"正在预检…":"预检";
+  ["extension","template","preview"].forEach(area=>{
+    const el=$("#l543-"+area+"-feedback"),notice=L543.notices[area]||{};
+    el.hidden=!notice.text;el.textContent=notice.text||"";el.classList.toggle("error",!!notice.error);
+  });
+  const ready=rows.filter(r=>r.status==="ready").length,errors=ledger543List(p&&p.errors);
+  const counts={all:rows.length,ready:ready,error:rows.length-ready};
+  $("#l543-filters").hidden=!p;
+  $$("[data-l543-filter]").forEach(btn=>{
+    const active=btn.dataset.l543Filter===L543.filter;
+    btn.classList.toggle("is-active",active);btn.setAttribute("aria-pressed",String(active));
+    btn.querySelector(".l543-filter-count").textContent=counts[btn.dataset.l543Filter];
+  });
+  const visible=rows.filter(r=>L543.filter==="all"||(L543.filter==="ready"?r.status==="ready":r.status!=="ready"));
+  let table="";
+  if(visible.length){
+    const headers=L543.kind==="dorm"?["序号","公寓","寝室","日期","状态","说明"]:L543.kind==="family"?["序号","姓名","联系方式","日期","状态","说明"]:["序号","姓名","日期","状态","说明"];
+    const widths=headers.length===6?[65,130,120,120,100,325]:[65,150,140,100,405];
+    table='<div class="l543-table-wrap" tabindex="0" role="region" aria-label="543台账逐条预览，可横向滚动"><table class="l543-table"><colgroup>'+widths.map(w=>'<col style="width:'+w+'px">').join("")+'</colgroup><thead><tr>'+headers.map(h=>'<th scope="col">'+h+'</th>').join("")+'</tr></thead><tbody>'+visible.map(r=>{
+       const good=r.status==="ready";
+       const cells=[r.row_number==null?rows.indexOf(r)+1:r.row_number];
+      if(L543.kind==="dorm")cells.push(r.location,r.topic);
+      else{cells.push(r.student_names);if(L543.kind==="family")cells.push(r.topic)}
+      cells.push(r.date);
+      const reason=good?"—":ledger543Text(r.message)||errors.filter(e=>e&&r.row_number!=null&&String(e.row_number)===String(r.row_number)).map(ledger543Text).filter(Boolean).join("；")||"预检未通过，请检查该行填写内容。";
+      return '<tr>'+cells.map(v=>'<td>'+esc(ledger543Text(v)||"—")+'</td>').join("")+'<td><span class="tag '+(good?"tb":"tr")+'">'+(good?"可填":"错误")+'</span></td><td class="l543-explanation'+(good?' is-ready':'')+'">'+esc(reason)+'</td></tr>';
+    }).join("")+'</tbody></table></div>';
+  }else table='<div class="empty">'+(p?(rows.length?(L543.filter==="ready"?"没有预检成功的记录。":"没有预检错误的记录。"):"未读取到可展示的记录，请检查模板。"):(L543.busy==="preview"?"正在预检…":"选择表格并指定图片文件夹后，点击预检。"))+'</div>';
+  if(table!==L543.lastTable){$("#l543Rows").innerHTML=table;L543.lastTable=table}
+}
+async function ledger543Api(payload){
+  if(!EDIT)throw new Error("仅编辑模式可使用543台账");
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),45000);
+  try{
+    const r=await fetch("/api/ledger543/preview",{method:"POST",cache:"no-store",signal:controller.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+    const j=await r.json();
+    if(!r.ok||!j||typeof j!=="object"||j.ok===false)throw new Error(ledger543Text(j&&(j.message||j.error))||"预检服务返回异常（"+r.status+"）");
+    return j;
+  }finally{clearTimeout(timeout)}
+}
+function ledger543Invalidate(){
+  if(!EDIT||L543.busy)return;
+  L543.revision++;L543.preview=null;L543.filter="all";delete L543.notices.preview;ledger543Render();
+}
+function ledger543File(input){
+  if(!EDIT||L543.busy)return;
+  const f=input.files&&input.files[0];if(!f)return;
+  if(!/\.xlsx$/i.test(f.name)){input.value="";L543.file=null;ledger543Invalidate();ledger543Notice("请选择 .xlsx 格式文件，并使用本页模板。",true);return}
+  L543.file=f;ledger543Invalidate();
+}
+async function ledger543ChooseDir(){
+  if(!EDIT||L543.busy)return;
+  if(!(window.pywebview&&window.pywebview.api&&window.pywebview.api.choose_directory)){
+    ledger543Notice("选择文件夹需要桌面应用窗口。请手动输入图片文件夹的完整绝对路径。",false);$("#l543Dir").focus();return;
+  }
+  const revision=L543.revision;
+  let changed=false;
+  L543.busy="directory";ledger543Render();
+  try{
+    const path=await window.pywebview.api.choose_directory();
+    if(revision!==L543.revision)return;
+    if(typeof path==="string"&&path.trim()){$("#l543Dir").value=path;changed=true}
+  }catch(e){if(revision===L543.revision)ledger543Notice("未能选择文件夹，请手动输入完整路径。 "+(e.message||""),true)}
+  finally{if(revision===L543.revision){L543.busy="";if(changed)ledger543Invalidate();else ledger543Render()}}
+}
+async function ledger543Template(){
+  if(!EDIT)return;
+  const kind=L543.kind,btn=$("#l543Template");btn.disabled=true;btn.textContent="正在下载…";
+  try{
+    const r=await fetch("/api/ledger543/template?type="+encodeURIComponent(kind),{cache:"no-store"});
+    if(!r.ok||/json|text\/html/i.test(r.headers.get("Content-Type")||""))throw new Error("模板下载失败，请确认本地服务已启动");
+    const result=await saveBlobFile(await r.blob(),"543台账-"+L543_TYPES[kind].name+".xlsx");
+    if(kind===L543.kind)ledger543Notice(result.ok?"已下载："+result.name+(result.dir?"，已存到 "+result.dir:""):result.msg||"模板保存失败",!result.ok,"template");
+  }catch(e){if(kind===L543.kind)ledger543Notice(e.message||"模板下载失败",true,"template")}
+  finally{btn.disabled=false;btn.textContent="下载 .xlsx 模板"}
+}
+async function ledger543Preview(){
+  if(!EDIT||L543.busy)return;
+  const file=L543.file,path=$("#l543Dir").value.trim(),strictImages=Boolean($("#l543StrictImages").checked),kind=L543.kind,revision=L543.revision;
+  if(!file||!path){ledger543Notice("请先选择 .xlsx 表格并填写图片文件夹路径。",true);return}
+  L543.busy="preview";L543.preview=null;L543.filter="all";delete L543.notices.preview;ledger543Render();
+  try{
+    const j=await ledger543Api({type:kind,name:file.name,data:await blobToBase64(file),image_dir:path,strict_images:strictImages});
+    if(revision!==L543.revision)return;
+    L543.preview=j;L543.filter="all";
+    if(!ledger543Rows(j.rows).length){
+      const details=ledger543List(j.errors).map(ledger543Text).filter(Boolean).join("；");
+      L543.notices.preview={text:details||"未读取到可展示的记录，请检查模板。",error:true};
+    }
+  }catch(e){if(revision===L543.revision)L543.notices.preview={text:"预检失败："+(e.name==="AbortError"?"服务响应超时，请稍后重新预检":e.message||"服务不可用"),error:true}}
+  finally{if(revision===L543.revision){L543.busy="";ledger543Render()}}
+}
+async function ledger543CopyPath(){
+  if(!EDIT)return;
+  const input=$("#l543ExtPath");
+  try{
+    if(!(navigator.clipboard&&navigator.clipboard.writeText))throw new Error("clipboard unavailable");
+    await navigator.clipboard.writeText(input.value);
+    delete L543.notices.extension;ledger543Render();
+  }catch(e){input.focus();input.select();ledger543Notice("未能自动复制，已选中扩展路径，请按 Ctrl+C 复制。",false,"extension")}
+}
+async function ledger543OpenExt(){
+  if(!EDIT)return;
+  const api=window.pywebview&&window.pywebview.api;
+  if(!api||!api.open_folder){ledger543Notice("打开文件夹需要桌面应用窗口，请复制路径后在文件资源管理器中打开。",false,"extension");return}
+  try{
+    const result=await api.open_folder($("#l543ExtPath").value);
+    if(!result||!result.ok)throw new Error("无法打开扩展文件夹，请确认目录存在。");
+    ledger543Notice("已请求打开扩展文件夹。",false,"extension");
+  }catch(e){ledger543Notice(e.message||"打开扩展文件夹失败，请复制路径后手动打开。",true,"extension")}
+}
+
+/* ---------- 人人能讲三分钟：只负责插件路径的复制/打开，不发任何审批请求 ---------- */
+function esNotice(msg,error){
+  const el=$("#es-ext-feedback");
+  if(!el)return;
+  el.hidden=false;el.textContent=msg;el.style.color=error?"#c0392b":"var(--sub)";
+}
+async function everyspeakCopyPath(){
+  if(!EDIT)return;
+  const input=$("#esExtPath");if(!input)return;
+  try{
+    if(!(navigator.clipboard&&navigator.clipboard.writeText))throw new Error("clipboard unavailable");
+    await navigator.clipboard.writeText(input.value);
+    esNotice("已复制扩展路径。",false);
+  }catch(e){input.focus();input.select();esNotice("未能自动复制，已选中路径，请按 Ctrl+C 复制。",false)}
+}
+async function everyspeakOpenExt(){
+  if(!EDIT)return;
+  const input=$("#esExtPath");if(!input)return;
+  const api=window.pywebview&&window.pywebview.api;
+  if(!api||!api.open_folder){esNotice("打开文件夹需要桌面应用窗口，请复制路径后在文件资源管理器中打开。",false);return}
+  try{
+    const result=await api.open_folder(input.value);
+    if(!result||!result.ok)throw new Error("无法打开扩展文件夹，请确认目录存在。");
+    esNotice("已请求打开扩展文件夹。",false);
+  }catch(e){esNotice(e.message||"打开扩展文件夹失败。",true)}
+}
+
+const GNAV={all:"gv-all",class:"gv-board",committee:"gv-committee",dest:"gv-board",room:"gv-board",waizhu:"gv-waizhu",infomatch:"gv-infomatch",talk:"gv-talk",ledger543:"gv-ledger543",everyspeak:"gv-everyspeak",study:"gv-study"};
 const GNAV_TITLE={class:"班级看板",dest:"去向看板",room:"寝室看板"};
+/* 数字学工：一级 tab 下有「543台账」「人人能讲三分钟」两个二级菜单 */
+function goDigital(nav){
+  setGradNav(nav);
+  try{localStorage.setItem("ldwb_tab","g:"+nav)}catch(e){}
+}
 function setGradNav(nav){
+  if((nav==="ledger543"||nav==="infomatch"||nav==="everyspeak")&&!EDIT)nav="all";
   Object.keys(GNAV).forEach(k=>{const el=$("#"+GNAV[k]);if(el&&GNAV[k]!==GNAV[nav])el.style.display="none"});
   const target=$("#"+GNAV[nav]);if(target)target.style.display="block";
   /* 学业视图不需要毕业班统计卡（人数/考研/保研/外住…），那里已有自己的学业卡片 */
-  const kpiG=$("#kpi-grad");if(kpiG)kpiG.style.display=(nav==="study")?"none":"";
+  const kpiG=$("#kpi-grad");if(kpiG)kpiG.style.display=(nav==="study"||nav==="ledger543"||nav==="infomatch"||nav==="everyspeak")?"none":"";
   $$("#grad-nav .gn-item").forEach(el=>el.classList.toggle("active",el.dataset.nav===nav));
+  $$("#digital-subnav .subnav-i").forEach(el=>el.classList.toggle("active",el.dataset.dtab===nav));
   /* 展示形式沿用上次选择（不在这里重置成胶囊）；寝室视图本身固定按寝室名单，不受影响 */
   if(nav==="class"){gcat="class";gsel=classes[0]}
   else if(nav==="committee"){renderCommittee()}
   else if(nav==="dest"){gcat="dest";gsel="考研"}
   else if(nav==="room"){gcat="room";gsex=(gsex==="unk"?"男":gsex);gsel=firstFloorOf(gsex)}
   else if(nav==="study"){renderAcademic()}
+  else if(nav==="infomatch"){infoMatchRender()}
   else if(nav==="talk"){renderTalk()}
+  else if(nav==="ledger543"){ledger543Render()}
   if(GNAV_TITLE[nav])$("#gv-board-title").textContent=GNAV_TITLE[nav];
   if(nav==="class"||nav==="dest"||nav==="room"){
     $$("#p-grad .seg").forEach(x=>{if(x.dataset.cat)x.classList.toggle("active",x.dataset.cat===gcat);if(x.dataset.view)x.classList.toggle("active",x.dataset.view===gview)});
@@ -2033,10 +2448,13 @@ if($("#bn-wz"))$("#bn-wz").textContent=S.filter(x=>String(x["外住_审批状态
 if($("#bn-cm"))$("#bn-cm").textContent=S.filter(x=>String(x["职务"]||"").trim()).length;
 /* 谈心谈话：仅编辑模式（脱敏外发版不显示）；载入后更新导航角标并渲染 */
 if(EDIT){
+  const imTab=document.querySelector('[data-gnav="infomatch"]');if(imTab)imTab.style.display="";
   const tpTab=document.querySelector('[data-gnav="talk"]');
   if(tpTab)tpTab.style.display="";
+  infoMatchRender();
   talkLoad();
 }
+if(EDIT){const ledgerTab=document.querySelector('[data-gnav="ledger543"]');if(ledgerTab)ledgerTab.style.display="";ledger543Render()}
 /* ---------- 班委看板 ---------- */
 let cmClassF="",cmPostF="";
 const cmPosts=x=>String(x["职务"]||"").split(/[、,，;；/+]/).map(s=>s.trim()).filter(Boolean);
@@ -3575,9 +3993,13 @@ async function delFollow(sid,code){
 /* 刷新/重开后恢复上次所在位置（顶部导航），不强制回到全局总览（须在所有渲染完成后执行） */
 try{
   const _tp=localStorage.getItem("ldwb_tab")||"";
-  const _tb=_tp.startsWith("g:")?document.querySelector('nav .tab[data-gnav="'+_tp.slice(2)+'"]')
+  const _nav=_tp.startsWith("g:")?_tp.slice(2):"";
+  /* 人人能讲三分钟是「数字学工」下的二级菜单，先激活一级 tab 再切过去 */
+  const _key=(_nav==="everyspeak")?"ledger543":_nav;
+  const _tb=_nav?document.querySelector('nav .tab[data-gnav="'+_key+'"]')
            :_tp?document.querySelector('nav .tab[data-p="'+_tp+'"]'):null;
   if(_tb)_tb.click();
+  if(_nav==="everyspeak")goDigital("everyspeak");
 }catch(e){}
 /* 启动后静默检查一次更新（仅编辑模式，且未设置更新源时静默跳过） */
 if(EDIT)setTimeout(()=>checkUpdate(false),2500);

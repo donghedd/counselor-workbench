@@ -1,0 +1,136 @@
+:host {
+  all: initial;
+  color-scheme: light;
+}
+
+#approval-root {
+  --approval-ink: #1d3439;
+  --approval-muted: #5c6f74;
+  --approval-accent: #136b63;
+  --approval-line: #dce7e5;
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 2147483000;
+  width: 350px;
+  max-width: calc(100vw - 24px);
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #cbdcda;
+  border-radius: 12px;
+  background: #fff;
+  color: var(--approval-ink);
+  box-shadow: 0 12px 36px #173e4424, 0 2px 7px #173e4410;
+  font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.55;
+  letter-spacing: normal;
+  text-align: left;
+  color-scheme: light;
+  isolation: isolate;
+}
+
+#approval-root,
+#approval-root *,
+#approval-root *::before,
+#approval-root *::after { box-sizing: border-box; }
+#approval-root [hidden] { display: none !important; }
+#approval-root p { margin: 0; }
+#approval-root button { font: inherit; cursor: pointer; }
+#approval-root button:disabled { opacity: .46; cursor: not-allowed; }
+#approval-root button:focus-visible,
+#approval-root summary:focus-visible { outline: 2px solid var(--approval-accent); outline-offset: -3px; }
+#approval-root summary { cursor: pointer; list-style: none; }
+#approval-root summary::-webkit-details-marker { display: none; }
+#approval-root > .approval-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 58px;
+  padding: 10px 12px;
+  background: linear-gradient(110deg, #edf6f3, #f8fbfa 75%);
+  user-select: none;
+}
+#approval-root .approval-brand-mark { display: grid; place-items: center; flex: 0 0 31px; height: 31px; border: 1px solid #c2dad2; border-radius: 9px; background: #fff9; color: var(--approval-accent); font-family: "Songti SC", "SimSun", serif; font-size: 20px; font-weight: 700; }
+#approval-root .approval-heading-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 1px; }
+#approval-root .approval-heading-copy strong { font-size: 14px; font-weight: 700; line-height: 1.4; }
+#approval-root .approval-heading-copy > span { color: var(--approval-muted); font-size: 10px; letter-spacing: 1px; }
+#approval-root .approval-fold-label { color: var(--approval-muted); font-size: 11px; }
+#approval-root:not([open]) .approval-fold-label { font-size: 0; }
+#approval-root:not([open]) .approval-fold-label::after { content: "展开"; font-size: 11px; }
+#approval-root .approval-chevron { flex-shrink: 0; fill: none; stroke: var(--approval-muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+#approval-root[open] .approval-chevron { transform: rotate(180deg); }
+#approval-root .approval-body { max-height: min(480px, calc(100vh - 100px)); max-height: min(480px, calc(100dvh - 100px)); padding: 0 12px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #bed2cd transparent; }
+#approval-root .approval-filter-row { display: flex; align-items: center; gap: 6px; min-height: 42px; border-bottom: 1px solid var(--approval-line); }
+#approval-root .approval-label { flex-shrink: 0; color: var(--approval-muted); font-size: 11px; }
+#approval-root .approval-filter { flex: 1; min-width: 0; overflow-wrap: anywhere; color: #8b5d14; font-size: 11px; }
+#approval-root .approval-filter[data-state="ready"] { color: var(--approval-accent); }
+#approval-root .approval-text-button { flex-shrink: 0; min-height: 30px; padding: 3px 0 3px 5px; border: 0; background: transparent; color: var(--approval-accent); font-size: 11px; }
+#approval-root .approval-text-button:not(:disabled):hover { text-decoration: underline; text-underline-offset: 3px; }
+#approval-root .approval-scope-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 10px; margin-top: 9px; color: var(--approval-muted); font-size: 10px; }
+#approval-root .approval-scope-row > span { min-width: 0; overflow-wrap: anywhere; }
+#approval-root .approval-overview { display: flex; align-items: center; gap: 20px; padding: 13px 0 12px; }
+#approval-root .approval-count-block { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 5px; min-width: 0; max-width: 48%; }
+#approval-root #approval-count { min-width: 0; overflow-wrap: anywhere; color: var(--approval-accent); font-size: 27px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+#approval-root .approval-count-block > span { color: var(--approval-muted); font-size: 11px; }
+#approval-root .approval-progress-block { flex: 1; min-width: 0; }
+#approval-root .approval-progress-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; margin-bottom: 6px; color: var(--approval-muted); font-size: 10px; }
+#approval-root #approval-progress-text { min-width: 0; overflow-wrap: anywhere; color: var(--approval-ink); font-variant-numeric: tabular-nums; }
+#approval-root #approval-progress { display: block; appearance: none; width: 100%; height: 5px; overflow: hidden; border: 0; border-radius: 9px; background: #e7efed; accent-color: var(--approval-accent); }
+#approval-root #approval-progress::-webkit-progress-bar { border-radius: 9px; background: #e7efed; }
+#approval-root #approval-progress::-webkit-progress-value { border-radius: 9px; background: var(--approval-accent); }
+#approval-root #approval-progress::-moz-progress-bar { border-radius: 9px; background: var(--approval-accent); }
+#approval-root .approval-current-row { display: flex; align-items: baseline; gap: 10px; padding: 7px 9px; border: 1px solid #e6edeb; border-radius: 6px; background: #f8faf9; }
+#approval-root #approval-current { min-width: 0; overflow-wrap: anywhere; font-size: 11px; }
+#approval-root .approval-status { margin-top: 9px; color: var(--approval-muted); overflow-wrap: anywhere; font-size: 11px; }
+#approval-root .approval-uncertain { display: none; margin-top: 9px; padding: 9px 10px; border: 1px solid #edb8aa; border-left: 3px solid #b84025; border-radius: 6px; background: #fff2eb; color: #8e301d; }
+#approval-root .approval-uncertain strong { display: block; margin-bottom: 3px; font-size: 13px; }
+#approval-root .approval-uncertain span { display: block; font-size: 11px; }
+#approval-root[data-state="uncertain"] .approval-uncertain { display: block; }
+#approval-root[data-state="uncertain"] #approval-start { display: none; }
+#approval-root[data-state="uncertain"] .approval-heading { background: #fff2eb; }
+#approval-root[data-state="uncertain"] .approval-brand-mark { border-color: #edb8aa; color: #a03924; }
+#approval-root[data-state="uncertain"] .approval-heading-copy > span { font-size: 0; letter-spacing: normal; }
+#approval-root[data-state="uncertain"] .approval-heading-copy > span::after { content: "结果不明 · 已停止"; color: #a03924; font-size: 10px; }
+#approval-root[data-state="complete"] .approval-heading-copy > span { font-size: 0; letter-spacing: normal; }
+#approval-root[data-state="complete"] .approval-heading-copy > span::after { content: "已完成"; font-size: 10px; }
+#approval-root[data-state="running"] .approval-status { color: var(--approval-accent); font-weight: 600; }
+#approval-root .approval-confirm-hint { margin-top: 10px; padding: 8px 9px; border: 1px solid #ebdfc6; border-radius: 6px; background: #fffbf1; color: #795719; font-size: 11px; }
+#approval-root .approval-actions { display: flex; gap: 8px; margin-top: 10px; }
+#approval-root .approval-button { display: inline-flex; align-items: center; justify-content: center; min-height: 35px; padding: 6px 14px; border: 1px solid #ccd9d6; border-radius: 6px; background: #fff; color: var(--approval-ink); font-size: 12px; font-weight: 600; }
+#approval-root .approval-button-primary { flex: 1; border-color: var(--approval-accent); background: var(--approval-accent); color: #fff; }
+#approval-root .approval-button-primary:not(:disabled):hover { border-color: #0d514b; background: #0d514b; }
+#approval-root .approval-button-stop { min-width: 72px; }
+#approval-root .approval-button-stop:not(:disabled) { border-color: #d3ada3; color: #9a3924; }
+#approval-root .approval-button-stop:not(:disabled):hover { background: #fff2ed; }
+#approval-root .approval-timing { display: flex; align-items: baseline; gap: 5px; margin-top: 7px; color: var(--approval-muted); font-size: 10px; }
+#approval-root .approval-clock { position: relative; top: 1px; flex: 0 0 10px; width: 10px; height: 10px; border: 1px solid currentColor; border-radius: 50%; }
+#approval-root .approval-clock::after { content: ""; position: absolute; top: 1px; left: 4px; width: 3px; height: 4px; border-left: 1px solid; border-bottom: 1px solid; }
+#approval-root .approval-log-details { margin-top: 10px; border-top: 1px solid var(--approval-line); }
+#approval-root .approval-log-details > summary { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 3px 8px; padding: 9px 0 10px; color: var(--approval-ink); font-size: 11px; }
+#approval-root .approval-log-details > summary::before { content: "+"; margin-right: -3px; color: var(--approval-accent); font-weight: 700; }
+#approval-root .approval-log-details[open] > summary::before { content: "−"; }
+#approval-root .approval-log-details > summary > span { flex: 1; color: var(--approval-muted); font-size: 10px; text-align: right; }
+#approval-root .approval-log { max-height: 104px; margin: 0 0 10px; padding: 0; overflow-y: auto; list-style: none; color: var(--approval-muted); font-size: 11px; }
+#approval-root .approval-log > li { padding: 5px 0; border-top: 1px dashed var(--approval-line); overflow-wrap: anywhere; }
+#approval-root .approval-log > li[data-state="uncertain"],
+#approval-root .approval-log > li[data-state="error"] { color: #a03924; }
+
+@media (max-width: 380px) {
+  #approval-root { top: 8px; right: 8px; max-width: calc(100vw - 16px); }
+  #approval-root .approval-overview { gap: 12px; }
+  #approval-root .approval-count-block { gap: 3px; }
+  #approval-root #approval-count { font-size: 24px; }
+}
+
+@media (max-height: 520px) {
+  #approval-root .approval-body { max-height: calc(100vh - 82px); max-height: calc(100dvh - 82px); }
+}
+
+@media (forced-colors: active) {
+  #approval-root { border-color: CanvasText; }
+  #approval-root .approval-button { border-color: ButtonText; }
+  #approval-root .approval-uncertain { border-color: CanvasText; }
+}

@@ -102,6 +102,12 @@ def render(data, out_name):
         tpl = f.read()
     js = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     html = tpl.replace("/*__WORKBENCH_DATA__*/{}", js, 1)
+    # 543 扩展目录随安装包一起发布，实际路径由构建时注入，避免把开发机路径写死。
+    ext_path = os.path.join(HERE, "extensions", "ledger543-filler")
+    html = html.replace("__LEDGER543_EXT__", ext_path.replace("&", "&amp;").replace('"', "&quot;"))
+    # 数字学工 → 人人能讲三分钟：插件目录随安装包发布，路径按本机安装位置注入
+    es_path = os.path.join(HERE, "extensions", "everyspeak-approval")
+    html = html.replace("__EVERYSPEAK_EXT__", es_path.replace("&", "&amp;").replace('"', "&quot;"))
     with open(os.path.join(HERE, out_name), "w", encoding="utf-8") as f:
         f.write(html)
     print("built:", out_name, f"{len(html)//1024} KB")

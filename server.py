@@ -9,6 +9,8 @@ from http.server import ThreadingHTTPServer, HTTPServer, SimpleHTTPRequestHandle
 from app_paths import APP_HOME as HERE
 import xlsx_io
 import academic
+import ledger543
+import info_match
 
 try:                        # 图片兜底解码（缺 Pillow 时前端仍可用浏览器解码）
     from PIL import Image, ImageOps
@@ -1419,16 +1421,63 @@ class Handler(SimpleHTTPRequestHandler):
     def log_message(self, fmt, *args):
         sys.stdout.write("[访问] %s\n" % (fmt % args))
 
+    def send_head(self):
+        # SimpleHTTPRequestHandler默认可下载data全部内容；543的Excel预览快照绝不公开。
+        target = os.path.realpath(self.translate_path(self.path))
+        private = os.path.realpath(os.path.join(HERE, "data", "ledger543"))
+        try:
+            protected = os.path.commonpath([target, private]) == private
+        except ValueError:
+            protected = False
+        if protected:
+            self.send_error(403, "private ledger data")
+            return None
+        return super().send_head()
+
+    def _ledger_origin_ok(self, label="543接口"):
+        port = getattr(self.server, "server_port", 0)
+        allowed = {"127.0.0.1:%s" % port, "localhost:%s" % port}
+        host = self.headers.get("Host", "")
+        origin = self.headers.get("Origin")
+        if (self.client_address[0] not in ("127.0.0.1", "::1") or host not in allowed
+                or (origin is not None and origin != "http://" + host)):
+            self._json({"ok": False, "error": label + "仅接受本机工作台同源请求"}, 403)
+            return False
+        return True
+
     def _json(self, obj, code=200):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        if self.path.startswith("/api/ledger543/"):
+            self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
 
     def do_GET(self):
         path = urllib.parse.unquote(self.path.split("?")[0])
+        if path.startswith("/api/ledger543/"):
+            if not self._ledger_origin_ok():
+                return
+            if path == "/api/ledger543/template":
+                query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, keep_blank_values=True)
+                kind = query.get("type", ["talk"])[0]
+                try:
+                    body = ledger543.template_bytes(kind)
+                except ValueError as exc:
+                    self._json({"ok": False, "error": str(exc)}, 400)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                self.send_header("Content-Disposition", 'attachment; filename="ledger543-template-%s.xlsx"' % kind)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+            else:
+                self._json({"ok": False, "error": "未知543接口"}, 404)
+            return
         if path in ("/favicon.ico", "/app.ico"):
             from app_paths import res as _res
             ico = _res("app.ico", os.path.join("installer", "assets", "app.ico"))
@@ -1503,6 +1552,61 @@ class Handler(SimpleHTTPRequestHandler):
         super().do_GET()
 
     def do_POST(self):
+        if self.path.split("?")[0].startswith("/api/ledger543/"):
+            if not self._ledger_origin_ok():
+                return
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                if length <= 0 or length > ledger543.MAX_REQUEST:
+                    self.close_connection = True
+                    self._json({"ok": False, "error": "请求为空或过大（Excel最多10MiB）"}, 413)
+                    return
+                if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
+                    self.close_connection = True
+                    self._json({"ok": False, "error": "请使用JSON请求"}, 415)
+                    return
+                obj = json.loads(self.rfile.read(length).decode("utf-8"))
+                if not isinstance(obj, dict):
+                    raise ValueError("请求必须为JSON对象")
+                path = self.path.split("?")[0]
+                if path == "/api/ledger543/preview":
+                    result = ledger543.service().create_preview(obj)
+                else:
+                    self._json({"ok": False, "error": "未知543接口"}, 404)
+                    return
+                self._json(result)
+            except (ValueError, OSError) as exc:
+                self._json({"ok": False, "error": str(exc)}, 400)
+            except Exception:
+                self._json({"ok": False, "error": "543操作失败，请检查文件或本地数据目录权限"}, 500)
+            return
+        # 信息匹配：上传含「学号」的表格 → 前面补缺失的姓名/专业/班级 + Sheet2 缺人名单
+        if self.path.split("?")[0] == "/api/infomatch":
+            if not self._ledger_origin_ok("信息匹配接口"):
+                return
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                if length <= 0 or length > info_match.MAX_REQUEST:
+                    self.close_connection = True
+                    self._json({"ok": False, "error": "请求为空或过大（表格最多 12MB）"}, 413)
+                    return
+                if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
+                    self.close_connection = True
+                    self._json({"ok": False, "error": "请使用JSON请求"}, 415)
+                    return
+                obj = json.loads(self.rfile.read(length).decode("utf-8"))
+                if not isinstance(obj, dict):
+                    raise ValueError("请求必须为JSON对象")
+                try:
+                    raw = base64.b64decode(obj.get("data") or "", validate=True)
+                except Exception:
+                    raise ValueError("文件数据无效")
+                self._json(info_match.match_file(str(obj.get("name") or "表格.xlsx"), raw, DATA))
+            except (ValueError, OSError) as exc:
+                self._json({"ok": False, "error": str(exc)}, 400)
+            except Exception:
+                self._json({"ok": False, "error": "信息匹配失败，请检查表格格式"}, 500)
+            return
         if self.path == "/api/rebuild":
             try:
                 rebuild_dashboard()
@@ -1748,6 +1852,28 @@ class Handler(SimpleHTTPRequestHandler):
             self._json({"ok": False, "error": str(e)}, 500)
 
 
+def dashboard_needs_rebuild(home=None):
+    """启动时只检查模板/产物；不因每次启动而重建或写学生数据。"""
+    from app_paths import res
+    home = HERE if home is None else home
+    dashboard = os.path.join(home, "dashboard.html")
+    if not os.path.isfile(dashboard):
+        return True
+    template = res("template.html")
+    if not os.path.isfile(template):
+        return False
+    if os.path.getmtime(template) > os.path.getmtime(dashboard):
+        return True
+    # 发布包保留旧mtime或机器时钟不同，也不能永远停留在没有543入口的旧看板。
+    marker = b'data-gnav="ledger543"'
+    with open(template, "rb") as f:
+        has_entry = marker in f.read()
+    if has_entry:
+        with open(dashboard, "rb") as f:
+            return marker not in f.read()
+    return False
+
+
 def rebuild_dashboard():
     """重建看板：直接调用 build.main()。
 
@@ -1799,6 +1925,8 @@ def start_server(port=PORT):
     # 桌面窗口外壳（exe）走的是 start_server() 而不是 main()，所以迁移必须放在这里：
     # 老数据升级 / 安装包覆盖后自动补列、删下线列（含已废弃的「外住审批」），幂等。
     run_migration()
+    if dashboard_needs_rebuild():
+        rebuild_dashboard()
     httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     import threading
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -1875,6 +2003,9 @@ def main():
         return
 
     run_migration()
+
+    if dashboard_needs_rebuild():
+        rebuild_dashboard()
 
     print("=" * 58)
     print("  辅导员工作台 - 编辑模式")

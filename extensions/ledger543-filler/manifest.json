@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "543台账填报",
+  "version": "1.0.0",
+  "description": "在学校543页面按Excel台账逐条填写、上传照片并提交",
+  "permissions": ["scripting", "storage"],
+  "host_permissions": ["https://me.swpu.edu.cn/*"],
+  "action": { "default_title": "543台账填报" },
+  "background": { "service_worker": "bg.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://me.swpu.edu.cn/*"],
+      "js": ["xlsx.js", "panel.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["panel.html", "panel.css", "template.xlsx", "template-dorm.xlsx", "template-family.xlsx"],
+      "matches": ["https://me.swpu.edu.cn/*"]
+    }
+  ]
+}

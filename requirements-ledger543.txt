@@ -1,0 +1,2 @@
+# 可选543台账依赖；使用已安装的Microsoft Edge，无需playwright install。
+playwright>=1.48.0,<2

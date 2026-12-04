@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "543页面检测",
+  "description": "检测已有543页面；经用户连接后在指定页面填报。Chrome 需要 webNavigation 识别内嵌页面及 scripting 执行固定操作。",
+  "version": "1.1.0",
+  "minimum_chrome_version": "120",
+  "permissions": ["webNavigation", "storage", "alarms", "scripting"],
+  "host_permissions": [
+    "https://me.swpu.edu.cn/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html" }
+}

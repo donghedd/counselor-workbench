@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "minimum_chrome_version": "106",
+  "name": "人人能讲3分钟 · 审批助手",
+  "version": "1.0.0",
+  "description": "仅在学校每生每谈待辅导员审核列表，经明确确认后逐条点击页面审批控件。",
+  "permissions": ["scripting", "storage"],
+  "host_permissions": ["https://me.swpu.edu.cn/*"],
+  "background": { "service_worker": "bg.js" },
+  "content_scripts": [{
+    "matches": ["https://me.swpu.edu.cn/studentwork/EveryspeakCheck/Index*"],
+    "js": ["content.js"],
+    "all_frames": true,
+    "run_at": "document_idle"
+  }],
+  "web_accessible_resources": [{
+    "resources": ["panel.html", "panel.css"],
+    "matches": ["https://me.swpu.edu.cn/*"]
+  }]
+}
