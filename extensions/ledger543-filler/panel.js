@@ -1540,7 +1540,9 @@
   }
 
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
-    if (sender.id !== chrome.runtime.id || message?.type !== 'l543:toggle') return false;
+    if (sender.id !== chrome.runtime.id) return false;
+    if (message?.type === 'l543:probe') { respond({ ok: true, is543: isLedger543Context() }); return false; }
+    if (message?.type !== 'l543:toggle') return false;
     setPanelOpen(!isOpen).then(() => respond({ ok: true }), () => {
       hint('扩展面板加载失败，请重新点一次');
       respond({ ok: false });
@@ -1548,8 +1550,51 @@
     return true;
   });
 
+  // Only surface the panel once the user is actually on a 543 ledger page.
+  // The portal (Hall/NewIndex) embeds the ledger in an iframe, so accept either
+  // a direct ledger URL or a hall page that really contains a ledger frame.
+  // Kept below the message listener so the isolated photo regression harness,
+  // which slices the source at the listener, never executes browser-only code.
+  const LEDGER_PAGE_PATH = /\/studentwork\/InstructorWorkApply\/(?:Index|ApplyNext|HeartList|HeartAdd|DormitoryList|DormitoryAdd|FamilyList|FamilyAdd|ContactList|ContactAdd)(?:\.aspx)?\/?$/i;
+  const HALL_PAGE_PATH = /\/Hall\/(?:NewIndex|Index)\/?$/i;
+  const isLedgerPath = pathname => LEDGER_PAGE_PATH.test(pathname);
+
+  function isLedger543Context() {
+    let url;
+    try { url = new URL(location.href); } catch (_) { return false; }
+    if (url.origin !== 'https://me.swpu.edu.cn') return false;
+    if (isLedgerPath(url.pathname)) return true;
+    if (!HALL_PAGE_PATH.test(url.pathname)) return false;
+    for (const frame of document.querySelectorAll('iframe[src]')) {
+      const src = frame.getAttribute('src') || '';
+      try {
+        const frameUrl = new URL(src, location.href);
+        if (frameUrl.origin === 'https://me.swpu.edu.cn' && isLedgerPath(frameUrl.pathname)) return true;
+      } catch (_) { /* Ignore a malformed iframe src. */ }
+    }
+    return false;
+  }
+
   const initialRevision = openRevision;
   chrome.storage.local.get(OPEN_KEY).then(stored => {
-    if (openRevision === initialRevision && stored[OPEN_KEY] !== false) return setPanelOpen(true);
+    if (openRevision === initialRevision && stored[OPEN_KEY] !== false && isLedger543Context()) return setPanelOpen(true);
   }).catch(() => console.warn('543填报：扩展面板加载失败，请重新点一次'));
+
+  // Hall pages may mount the ledger iframe after document_idle. Watch briefly for
+  // a late frame and open the panel once it appears, unless the user already
+  // closed it or explicitly acted on the panel in the meantime.
+  if (typeof MutationObserver !== 'undefined') {
+    try {
+      if (HALL_PAGE_PATH.test(new URL(location.href).pathname) && !isLedger543Context()) {
+        const watcher = new MutationObserver(() => {
+          if (isLedger543Context() && !isOpen && openRevision === initialRevision) {
+            watcher.disconnect();
+            void setPanelOpen(true);
+          }
+        });
+        watcher.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+        setTimeout(() => watcher.disconnect(), 30000);
+      }
+    } catch (_) { /* Best-effort late-frame detection only. */ }
+  }
 })();

@@ -648,7 +648,9 @@ test('stop completes current explicit receipt and return, never opens next recor
   assert.equal(f.calls.filter(op => op === 'open').length, 1);
   assert.ok(f.calls.indexOf('returned') > f.calls.indexOf('confirm'));
   assert.equal(f.calls.at(-1), 'end');
-  assert.equal(f.nodes.get('approval-root').dataset.state, 'stopped');
+  // A deliberate user stop ends this round cleanly; it is not an uncertain outcome.
+  assert.equal(f.nodes.get('approval-root').dataset.state, 'complete');
+  assert.match(f.nodes.get('approval-status').textContent, /^已完成：已按请求停止/);
   assert.equal(f.nodes.get('approval-progress').value, 1);
   assert.equal(f.nodes.get('approval-progress-text').textContent, '1 / 2');
   assert.equal(f.nodes.get('approval-start').disabled, true);

@@ -116,7 +116,7 @@
   }
   async function start() {
     if (uncertain || running || busy || !snapshot?.rows.length) return;
-    if (!window.confirm(`确认逐条审批“待辅导员审核”队列（当前筛选总数 ${pageInfo.total} 条）？\n固定第1页，批准后继续处理自动补位申请，直到列表为空；不会翻页。\n将自动勾选真实性、填写“通过”、点击通过和精确确认。\n提交至少间隔3秒；失败、未知或页面变化即停止，绝不自动重试。请确认已逐条核实材料。`)) return;
+    if (!window.confirm('确认开始逐条审批？')) return;
     busy = true; controls();
     try {
       startingRunId = crypto.randomUUID();
@@ -156,14 +156,23 @@
         set('filter', `待辅导员审核 · 固定第1页 · 已完成 ${completed} / 启动时 ${started.total} 条（不翻页）`);
         currentId = null; token = null;
       }
-      set('status', stopRequested ? '已在两条之间停止。' : '待辅导员审核筛选列表已清空，队列完成；未执行翻页。');
-      panelState(stopRequested ? 'stopped' : 'complete');
+      set('status', stopRequested ? '已完成：已按请求停止，本轮结束。' : '待辅导员审核筛选列表已清空，队列完成；未执行翻页。');
+      panelState('complete');
     } catch (error) {
       lastStopReason = stopCode(error) || lastStopReason;
-      uncertain = uncertain || running || Boolean(currentId);
-      panelState(uncertain ? 'uncertain' : 'stopped');
-      set('status', `整批已停止：${lastStopReason || '未取得安全错误码'}。请人工核对，切勿自动重试。`);
-      log(`批次停止；回执与列表返回未完成全链路核对，需人工确认，禁止自动重试。${lastStopReason || '未取得安全错误码'}`);
+      if (stopRequested) {
+        // A user-initiated stop is a deliberate end of this round, not an
+        // uncertain school outcome. Show the same completed state as a normal
+        // finish; genuine failures still keep the review gate below.
+        panelState('complete');
+        set('status', '已完成：已按请求停止，本轮结束。');
+        log(`已按请求停止，本轮结束；未继续处理后续记录。${lastStopReason || ''}`);
+      } else {
+        uncertain = uncertain || running || Boolean(currentId);
+        panelState(uncertain ? 'uncertain' : 'stopped');
+        set('status', `整批已停止：${lastStopReason || '未取得安全错误码'}。请人工核对，切勿自动重试。`);
+        log(`批次停止；回执与列表返回未完成全链路核对，需人工确认，禁止自动重试。${lastStopReason || '未取得安全错误码'}`);
+      }
     } finally {
       const ownedRunId = runId || startingRunId;
       if (ownedRunId) {

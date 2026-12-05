@@ -44,7 +44,13 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
 chrome.action.onClicked.addListener(async tab => {
   if (!Number.isInteger(tab.id)) return;
   try {
-    if (!isSchoolURL(tab.url)) {
+    // Ask the content script whether the current page really is a 543 ledger
+    // page (direct URL or a hall page embedding the ledger iframe). Only then
+    // toggle the panel; on any other school page just point the user to 543.
+    const probe = isSchoolURL(tab.url)
+      ? await chrome.tabs.sendMessage(tab.id, { type: 'l543:probe' }, { frameId: 0 }).catch(() => null)
+      : null;
+    if (!probe?.ok || !probe.is543) {
       await chrome.action.setTitle({ tabId: tab.id, title: '请先打开学校543页面' });
       return;
     }
