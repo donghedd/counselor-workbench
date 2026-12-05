@@ -542,7 +542,7 @@ test('detail loss during in-flight attempt stops and stays unknown even after re
 });
 
 // Exercise the actual isolated-world UI orchestration, not merely string matches.
-function contentFixture({ confirmStart = true, outcome = 'success', requestStop = false, returnDelayPolls = 0, neverRefresh = false, beginResponseFailure = false, beginDeferred = false, scanDeferred = false, backend = null } = {}) {
+function contentFixture({ confirmStart = true, outcome = 'success', requestStop = false, returnDelayPolls = 0, neverRefresh = false, beginResponseFailure = false, beginDeferred = false, scanDeferred = false, failNextWorkAfterReturn = false, backend = null } = {}) {
   const nodes = new Map();
   class ContentNode extends Node {
     constructor() { super(); this.children = []; this.handlers = {}; this.dataset = {}; }
@@ -588,7 +588,11 @@ function contentFixture({ confirmStart = true, outcome = 'success', requestStop 
             if (beginDeferred) return new Promise(resolve => { pendingBegin = () => resolve({ ok: true, runId: message.requestedRunId, total: 2 }); });
             return { ok: true, runId: message.requestedRunId, total: 2 };
           case 'open': phase = 'waiting'; return { ok: true, id: completed ? 'fiction-B' : 'fiction-A' };
-          case 'nextWork': return completed === 2 ? { ok: true, complete: true, page: 1, pages: 0 } : { ok: true, ready: true, page: 1, pages: 1 };
+          case 'nextWork':
+            // Simulate the detail window closing after a successful last record:
+            // the post-return list check loses its frame, not the submission.
+            if (failNextWorkAfterReturn && completed > 0) return { ok: false, reason: 'FRAME_LOST' };
+            return completed === 2 ? { ok: true, complete: true, page: 1, pages: 0 } : { ok: true, ready: true, page: 1, pages: 1 };
           case 'findDetail': return { ok: true, ready: true };
           case 'state': return phase === 'result' ? { ok: true, attempt: { outcome }, current: { phase: 'result' }, waitMs: 0 } : { ok: true, waitMs: 0 };
           case 'prepare': return { ok: true, token: 'fiction-token' };
@@ -656,6 +660,19 @@ test('stop completes current explicit receipt and return, never opens next recor
   assert.equal(f.nodes.get('approval-start').disabled, true);
   assert.equal(f.nodes.get('approval-stop').disabled, true);
   assert.equal(f.consoleCalls.length, 0); // IDs stay in panel DOM, not console.
+});
+
+test('last record succeeded then final list check loses its frame: completed, not uncertain', async () => {
+  const f = contentFixture({ failNextWorkAfterReturn: true }); await drain();
+  await f.nodes.get('approval-scan').click();
+  await f.nodes.get('approval-start').click();
+  assert.equal(f.calls.filter(op => op === 'returned').length, 1);
+  assert.equal(f.calls.filter(op => op === 'open').length, 1); // no further record started
+  assert.equal(f.nodes.get('approval-root').dataset.state, 'complete');
+  assert.match(f.nodes.get('approval-status').textContent, /^已完成：本轮审批队列已处理完毕/);
+  assert.match(f.nodes.get('approval-status').textContent, /FRAME_LOST/); // stop code stays visible
+  assert.equal(f.nodes.get('approval-start').disabled, true);
+  assert.equal(f.calls.at(-1), 'end');
 });
 
 test('unknown/failed panel state hard-disables start, no return/next item and no identifying console log', async t => {

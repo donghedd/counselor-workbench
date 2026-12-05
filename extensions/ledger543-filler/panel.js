@@ -1540,9 +1540,7 @@
   }
 
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
-    if (sender.id !== chrome.runtime.id) return false;
-    if (message?.type === 'l543:probe') { respond({ ok: true, is543: isLedger543Context() }); return false; }
-    if (message?.type !== 'l543:toggle') return false;
+    if (sender.id !== chrome.runtime.id || message?.type !== 'l543:toggle') return false;
     setPanelOpen(!isOpen).then(() => respond({ ok: true }), () => {
       hint('扩展面板加载失败，请重新点一次');
       respond({ ok: false });
@@ -1550,26 +1548,30 @@
     return true;
   });
 
-  // Only surface the panel once the user is actually on a 543 ledger page.
-  // The portal (Hall/NewIndex) embeds the ledger in an iframe, so accept either
-  // a direct ledger URL or a hall page that really contains a ledger frame.
+  // Only auto-open on 543 pages. The ledger is reached either by opening an
+  // InstructorWorkApply URL directly (users often paste the inner page URL into
+  // the address bar) or from the Hall portal, which embeds it in an iframe.
+  // Match the AREA, not a fixed route whitelist: the school adds routes without
+  // notice (e.g. ClassRoomList), and a whitelist miss once made the panel
+  // impossible to open at all. The toolbar button remains an unconditional
+  // manual override, so the panel can never become unreachable.
   // Kept below the message listener so the isolated photo regression harness,
   // which slices the source at the listener, never executes browser-only code.
-  const LEDGER_PAGE_PATH = /\/studentwork\/InstructorWorkApply\/(?:Index|ApplyNext|HeartList|HeartAdd|DormitoryList|DormitoryAdd|FamilyList|FamilyAdd|ContactList|ContactAdd)(?:\.aspx)?\/?$/i;
-  const HALL_PAGE_PATH = /\/Hall\/(?:NewIndex|Index)\/?$/i;
-  const isLedgerPath = pathname => LEDGER_PAGE_PATH.test(pathname);
+  const LEDGER_AREA = /\/studentwork\/InstructorWorkApply\//i;
+  const HALL_AREA = /\/Hall\//i;
 
   function isLedger543Context() {
     let url;
     try { url = new URL(location.href); } catch (_) { return false; }
     if (url.origin !== 'https://me.swpu.edu.cn') return false;
-    if (isLedgerPath(url.pathname)) return true;
-    if (!HALL_PAGE_PATH.test(url.pathname)) return false;
+    // Direct ledger page, or the hall portal that hosts the ledger iframe.
+    if (LEDGER_AREA.test(url.pathname) || HALL_AREA.test(url.pathname)) return true;
+    // Any other school page: only if it really embeds a ledger frame.
     for (const frame of document.querySelectorAll('iframe[src]')) {
       const src = frame.getAttribute('src') || '';
       try {
         const frameUrl = new URL(src, location.href);
-        if (frameUrl.origin === 'https://me.swpu.edu.cn' && isLedgerPath(frameUrl.pathname)) return true;
+        if (frameUrl.origin === 'https://me.swpu.edu.cn' && LEDGER_AREA.test(frameUrl.pathname)) return true;
       } catch (_) { /* Ignore a malformed iframe src. */ }
     }
     return false;
@@ -1580,12 +1582,11 @@
     if (openRevision === initialRevision && stored[OPEN_KEY] !== false && isLedger543Context()) return setPanelOpen(true);
   }).catch(() => console.warn('543填报：扩展面板加载失败，请重新点一次'));
 
-  // Hall pages may mount the ledger iframe after document_idle. Watch briefly for
-  // a late frame and open the panel once it appears, unless the user already
-  // closed it or explicitly acted on the panel in the meantime.
+  // A ledger iframe may appear after document_idle on other school pages.
+  // Watch briefly, then stop; never override an explicit user action.
   if (typeof MutationObserver !== 'undefined') {
     try {
-      if (HALL_PAGE_PATH.test(new URL(location.href).pathname) && !isLedger543Context()) {
+      if (!isLedger543Context()) {
         const watcher = new MutationObserver(() => {
           if (isLedger543Context() && !isOpen && openRevision === initialRevision) {
             watcher.disconnect();

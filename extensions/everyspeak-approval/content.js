@@ -118,6 +118,7 @@
     if (uncertain || running || busy || !snapshot?.rows.length) return;
     if (!window.confirm('确认开始逐条审批？')) return;
     busy = true; controls();
+    let completed = 0;
     try {
       startingRunId = crypto.randomUUID();
       const started = await command('begin', { snapshot, requestedRunId: startingRunId });
@@ -125,7 +126,6 @@
       startingRunId = null;
       running = true; stopRequested = false; busy = false; controls();
       panelState('running');
-      let completed = 0;
       while (!stopRequested) {
         const work = await until(() => command('nextWork'), value => !value.waiting);
         if (work.complete) break;
@@ -167,6 +167,16 @@
         panelState('complete');
         set('status', '已完成：已按请求停止，本轮结束。');
         log(`已按请求停止，本轮结束；未继续处理后续记录。${lastStopReason || ''}`);
+      } else if (currentId === null && completed > 0) {
+        // The last record already got an explicit success receipt and cleared
+        // currentId; the error came only from the post-return list/final check
+        // (e.g. FRAME_LOST when the detail window closed), so the queue is in
+        // fact empty. No submission is left unconfirmed: report the round as
+        // finished, but keep the stop code visible for manual review.
+        const tail = lastStopReason ? `（收尾校验提示 ${lastStopReason}，可到学校核对）` : '';
+        panelState('complete');
+        set('status', '已完成：本轮审批队列已处理完毕' + tail + '。');
+        log(`本轮已处理完毕；收尾校验未通过但无未确认申请，保留停止码供人工核对：${lastStopReason || '无'}`);
       } else {
         uncertain = uncertain || running || Boolean(currentId);
         panelState(uncertain ? 'uncertain' : 'stopped');

@@ -9,10 +9,7 @@
   "background": { "service_worker": "bg.js" },
   "content_scripts": [
     {
-      "matches": [
-        "https://me.swpu.edu.cn/studentwork/InstructorWorkApply/*",
-        "https://me.swpu.edu.cn/Hall/*"
-      ],
+      "matches": ["https://me.swpu.edu.cn/*"],
       "js": ["xlsx.js", "panel.js"],
       "run_at": "document_idle"
     }
