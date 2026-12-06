@@ -21,6 +21,10 @@
   let openRevision = 0;
   let draggedPosition = null;
   let panelSize = null;
+  let ledgerContextVisible = false;
+  let contextStopped = false;
+  let runningFrameWindow = null;
+  const watchedDocuments = new Map();
 
   const SCHEMAS = {
     talk: ['记录编号', '谈话类型', '学号', '学生姓名', '谈话日期', '开始时间', '结束时间', '谈话地点', '谈话主题', '谈话内容', '照片组'],
@@ -197,6 +201,12 @@
   }
 
   async function inject(tabId, name, args) {
+    // Re-read the actual rendered frame tree at every dispatch boundary. A stale
+    // detection (or a hidden, cached Hall iframe) is never permission to write.
+    if (WRITE_OPS.includes(name)) {
+      syncLedgerContext();
+      if (!ledgerContextVisible || (running && contextStopped)) throw new UserError('已离开台账页面，填报已停止；请返回后手动重新开始');
+    }
     const allFrames = name === 'detect' || name === 'clickAdd' || name === 'structure';
     if (!allFrames && (!target || target.tabId !== tabId)) throw new FrameLostError();
     const message = { type: 'l543:exec', op: name, args };
@@ -348,7 +358,20 @@
     const type = activeLedger;
     let url;
     const ledger = LEDGERS[type];
+    const filename = `543台账-${ledger.name}.xlsx`;
+    const stillValid = () => revision === detectionRevision && type === activeLedger && hasDetectedLedger();
     try {
+      // 交给后台用下载 API 的「另存为」，让用户自己选保存地址
+      const saved = await chrome.runtime.sendMessage({ type: 'l543:save-template', file: ledger.template, filename });
+      if (saved?.ok) {
+        if (stillValid()) hint('模板已保存到所选位置');
+        return;
+      }
+      if (saved?.cancelled) {
+        if (stillValid()) hint('已取消保存');
+        return;                       // 用户取消「另存为」就不再偷偷下载
+      }
+      // 下载 API 不可用或失败时退回页面默认下载，不阻断原有功能
       const response = await fetch(chrome.runtime.getURL(ledger.template));
       if (!response.ok) throw new Error('下载失败');
       const blob = await response.blob();
@@ -356,12 +379,12 @@
       url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
-      anchor.download = `543台账-${ledger.name}.xlsx`;
+      anchor.download = filename;
       shadow.appendChild(anchor);
       anchor.click();
       anchor.remove();
     } catch (_) {
-      if (revision === detectionRevision && type === activeLedger && hasDetectedLedger()) hint('模板下载失败');
+      if (stillValid()) hint('模板下载失败');
     } finally {
       if (url) setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
@@ -789,6 +812,7 @@
   async function waitAfterSubmit(tabId, before, recovery, expectedActivity) {
     const deadline = Date.now() + 150000;
     while (Date.now() < deadline) {
+      if (contextStopped) return false;
       await sleep(400);
       let results;
       try {
@@ -981,8 +1005,11 @@
     if (!batch.length) return;
     const confirmation = fillOnly ? '将只填写第 1 条记录，不会提交。继续？' : `即将向学校提交 ${batch.length} 条${LEDGERS[activeLedger].name}记录，提交后不可编辑。请确认已打开正确的543页面，填报期间不要切换或关闭该标签页。`;
     if (!window.confirm(confirmation)) return;
+    const { ledgerWindows } = visibleLedgerDocuments();
+    runningFrameWindow = [...ledgerWindows].find(current => current.document.documentElement.dataset.ledger543DocKey === target?.docKey) || (ledgerWindows.size === 1 ? [...ledgerWindows][0] : null);
     running = true;
     stopRequested = false;
+    contextStopped = false;
     for (const record of batch) {
       record.studentErrors = [];
       record.recovery = { used: false, activity: activityId(selectedPage) };
@@ -1513,10 +1540,10 @@
     const size = stored[SIZE_KEY];
     if (size && Number.isFinite(size.width) && size.width > 0 && Number.isFinite(size.height) && size.height > 0) panelSize = size;
     applyPanelSize();
-    if (isOpen) {
+    if (isOpen && ledgerContextVisible) {
       host.style.removeProperty('display');
       if (draggedPosition) positionPanel(draggedPosition);
-    } else host.remove();
+    }
   }
 
   async function setPanelOpen(value, remove = false) {
@@ -1524,9 +1551,10 @@
     openRevision += 1;
     const saving = chrome.storage.local.set({ [OPEN_KEY]: value });
     if (isOpen) {
+      if (!ledgerContextVisible) { await saving; return; }
       if (!mounting) mounting = mountPanel().catch(error => { host?.remove(); mounting = null; throw error; });
       await Promise.all([mounting, saving]);
-      if (isOpen) {
+      if (isOpen && ledgerContextVisible) {
         if (!host.isConnected) document.documentElement.appendChild(host);
         host.style.removeProperty('display');
         applyPanelSize();
@@ -1541,6 +1569,8 @@
 
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (sender.id !== chrome.runtime.id || message?.type !== 'l543:toggle') return false;
+    syncLedgerContext();
+    if (!ledgerContextVisible) { respond({ ok: false }); return false; }
     setPanelOpen(!isOpen).then(() => respond({ ok: true }), () => {
       hint('扩展面板加载失败，请重新点一次');
       respond({ ok: false });
@@ -1548,54 +1578,82 @@
     return true;
   });
 
-  // Only auto-open on 543 pages. The ledger is reached either by opening an
-  // InstructorWorkApply URL directly (users often paste the inner page URL into
-  // the address bar) or from the Hall portal, which embeds it in an iframe.
-  // Match the AREA, not a fixed route whitelist: the school adds routes without
-  // notice (e.g. ClassRoomList), and a whitelist miss once made the panel
-  // impossible to open at all. The toolbar button remains an unconditional
-  // manual override, so the panel can never become unreachable.
-  // Kept below the message listener so the isolated photo regression harness,
-  // which slices the source at the listener, never executes browser-only code.
-  const LEDGER_AREA = /\/studentwork\/InstructorWorkApply\//i;
-  const HALL_AREA = /\/Hall\//i;
-
-  function isLedger543Context() {
-    let url;
-    try { url = new URL(location.href); } catch (_) { return false; }
-    if (url.origin !== 'https://me.swpu.edu.cn') return false;
-    // Direct ledger page, or the hall portal that hosts the ledger iframe.
-    if (LEDGER_AREA.test(url.pathname) || HALL_AREA.test(url.pathname)) return true;
-    // Any other school page: only if it really embeds a ledger frame.
-    for (const frame of document.querySelectorAll('iframe[src]')) {
-      const src = frame.getAttribute('src') || '';
+  // Read only URLs and layout, never business data or iframe src attributes.
+  // Same-origin traversal sees the loaded document, including navigations that
+  // leave src unchanged; inaccessible/cross-origin frames fail closed.
+  function visibleLedgerDocuments() {
+    const documents = new Set();
+    const ledgerWindows = new Set();
+    let visible = false;
+    const visit = current => {
       try {
-        const frameUrl = new URL(src, location.href);
-        if (frameUrl.origin === 'https://me.swpu.edu.cn' && LEDGER_AREA.test(frameUrl.pathname)) return true;
-      } catch (_) { /* Ignore a malformed iframe src. */ }
+        const doc = current.document;
+        documents.add(doc);
+        const url = new URL(current.location.href);
+        if (url.origin !== 'https://me.swpu.edu.cn' || doc.visibilityState === 'hidden' || current.innerWidth <= 0 || current.innerHeight <= 0) return;
+        if (/^\/studentwork\/InstructorWorkApply\/(?:Heart|Dormitory|Family)(?:List|Add)$/i.test(url.pathname)) { visible = true; ledgerWindows.add(current); }
+        for (const frame of doc.querySelectorAll('iframe,frame')) {
+          let shown = frame.isConnected;
+          for (let node = frame; shown && node; node = node.parentElement) {
+            const style = current.getComputedStyle(node);
+            if (node.hidden || style.display === 'none' || ['hidden', 'collapse'].includes(style.visibility) || Number(style.opacity) === 0 || style.contentVisibility === 'hidden') shown = false;
+          }
+          const rect = frame.getBoundingClientRect();
+          if (shown && rect.width > 0 && rect.height > 0 && rect.right > 0 && rect.bottom > 0 && rect.left < current.innerWidth && rect.top < current.innerHeight && frame.contentWindow) visit(frame.contentWindow);
+        }
+      } catch (_) { /* An unloaded, removed or foreign frame is not a ledger. */ }
+    };
+    visit(window);
+    return { visible, documents, ledgerWindows };
+  }
+
+  function syncLedgerContext() {
+    const { visible, documents, ledgerWindows } = visibleLedgerDocuments();
+    ledgerContextVisible = visible;
+    if (running && (!visible || (runningFrameWindow && !ledgerWindows.has(runningFrameWindow)))) {
+      contextStopped = true;
+      stopRequested = true;
+      hint('已离开台账页面，填报已停止；返回后请手动重新开始');
+      controls();
     }
-    return false;
+    if (host) {
+      if (visible && isOpen) {
+        if (!host.isConnected) document.documentElement.appendChild(host);
+        host.style.removeProperty('display');
+      } else host.style.setProperty('display', 'none', 'important');
+    }
+    if (visible && isOpen && !mounting) {
+      mounting = mountPanel().catch(() => { host?.remove(); mounting = null; });
+    }
+    if (typeof MutationObserver !== 'undefined') {
+      for (const [doc, observer] of watchedDocuments) {
+        if (!documents.has(doc)) { observer.disconnect(); watchedDocuments.delete(doc); }
+      }
+      for (const doc of documents) {
+        if (watchedDocuments.has(doc) || !doc.documentElement) continue;
+        const observer = new MutationObserver(mutations => {
+          if (mutations.some(item => item.target !== host && !host?.contains(item.target))) syncLedgerContext();
+        });
+        observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'style', 'class', 'hidden'] });
+        watchedDocuments.set(doc, observer);
+      }
+    }
+    return visible;
   }
 
   const initialRevision = openRevision;
   chrome.storage.local.get(OPEN_KEY).then(stored => {
-    if (openRevision === initialRevision && stored[OPEN_KEY] !== false && isLedger543Context()) return setPanelOpen(true);
+    if (openRevision === initialRevision) {
+      isOpen = stored[OPEN_KEY] !== false;
+      syncLedgerContext();
+    }
   }).catch(() => console.warn('543填报：扩展面板加载失败，请重新点一次'));
 
-  // A ledger iframe may appear after document_idle on other school pages.
-  // Watch briefly, then stop; never override an explicit user action.
-  if (typeof MutationObserver !== 'undefined') {
-    try {
-      if (!isLedger543Context()) {
-        const watcher = new MutationObserver(() => {
-          if (isLedger543Context() && !isOpen && openRevision === initialRevision) {
-            watcher.disconnect();
-            void setPanelOpen(true);
-          }
-        });
-        watcher.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
-        setTimeout(() => watcher.disconnect(), 30000);
-      }
-    } catch (_) { /* Best-effort late-frame detection only. */ }
-  }
+  syncLedgerContext();
+  // Persistent cheap layout/URL fallback covers history changes, stylesheet
+  // changes, late loading and replacement, without a business detect heartbeat.
+  setInterval(syncLedgerContext, 500);
+  window.addEventListener('load', syncLedgerContext, true);
+  window.addEventListener('resize', syncLedgerContext);
+  document.addEventListener('visibilitychange', syncLedgerContext);
 })();

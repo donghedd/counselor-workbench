@@ -1580,7 +1580,7 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception:
                 self._json({"ok": False, "error": "543操作失败，请检查文件或本地数据目录权限"}, 500)
             return
-        # 信息匹配：上传含「学号」的表格 → 前面补缺失的姓名/专业/班级 + Sheet2 缺人名单
+        # 信息匹配：上传含「学号」的表格 → 前面补「选择信息」勾选且原表缺失的列 + Sheet2 缺人名单
         if self.path.split("?")[0] == "/api/infomatch":
             if not self._ledger_origin_ok("信息匹配接口"):
                 return
@@ -1601,7 +1601,14 @@ class Handler(SimpleHTTPRequestHandler):
                     raw = base64.b64decode(obj.get("data") or "", validate=True)
                 except Exception:
                     raise ValueError("文件数据无效")
-                self._json(info_match.match_file(str(obj.get("name") or "表格.xlsx"), raw, DATA))
+                fields = obj.get("fields")
+                if fields is not None:
+                    if not isinstance(fields, list):
+                        raise ValueError("字段选择无效")
+                    if len(fields) > 60:
+                        raise ValueError("字段选择过多")
+                self._json(info_match.match_file(str(obj.get("name") or "表格.xlsx"),
+                                                 raw, DATA, fields=fields))
             except (ValueError, OSError) as exc:
                 self._json({"ok": False, "error": str(exc)}, 400)
             except Exception:

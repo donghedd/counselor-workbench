@@ -17,6 +17,37 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     respond(isSchoolURL(sender.url) ? { ok: true } : { ok: false, reason: 'INVALID_REQUEST' });
     return false;
   }
+  // 模板下载：走下载 API 的 saveAs，让用户在「另存为」里自己选保存地址。
+  // 内容脚本拿不到 chrome.downloads，所以由后台代劳；包内资源先转成 data URL。
+  if (message?.type === 'l543:save-template') {
+    if (sender.id !== chrome.runtime.id || !isSchoolURL(sender.url)) {
+      respond({ ok: false, reason: 'INVALID_REQUEST' });
+      return true;
+    }
+    (async () => {
+      try {
+        const file = String(message.file || '');
+        if (!/^template(-dorm|-family)?\.xlsx$/.test(file)) throw new Error('BAD_FILE');
+        const bytes = new Uint8Array(await (await fetch(chrome.runtime.getURL(file))).arrayBuffer());
+        let bin = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) {
+          bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+        }
+        const url = 'data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,' + btoa(bin);
+        await chrome.downloads.download({
+          url,
+          filename: String(message.filename || '543台账模板.xlsx'),
+          saveAs: true,
+          conflictAction: 'overwrite'
+        });
+        respond({ ok: true });
+      } catch (error) {
+        const text = String(error?.message || error);
+        respond({ ok: false, cancelled: /cancel/i.test(text), error: text });
+      }
+    })();
+    return true;
+  }
   if (message?.type !== 'l543:exec') return false;
   if (!Number.isInteger(sender.tab?.id) || sender.frameId !== 0 || !isSchoolURL(sender.url) || !OPERATIONS.has(message.op)) {
     respond({ ok: false, reason: 'INVALID_REQUEST' });

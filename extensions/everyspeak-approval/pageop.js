@@ -2,6 +2,11 @@
 
 // Serialized by scripting.executeScript: every helper must remain inside this function.
 globalThis.EveryspeakPageOperation = async function everyspeakPageOperation(op, args = {}) {
+  // InjectionResult does not reliably transport thrown MAIN exceptions. Return
+  // only fixed codes in a serializable envelope; every helper stays self-contained.
+  const safeCodes = new Set(['HALL_CONTEXT_LOST', 'INDEX_LOST', 'GRID_MISSING', 'GRID_BUSY', 'AMBIGUOUS_ROW', 'ROW_ID_MISMATCH', 'DUPLICATE_ROW_ID', 'INDEX_CHANGED_DURING_HASH', 'INDEX_CHANGED', 'PAGE_OR_FILTER_CHANGED', 'PAGER_AMBIGUOUS', 'PAGER_STRUCTURE_CHANGED', 'PAGER_TOTAL_AMBIGUOUS', 'PAGER_NOT_LOADED', 'INVALID_PAGER', 'DETAIL_ID_MISMATCH', 'DETAIL_DOCUMENT_LOST', 'DETAIL_CONTROLS_MISSING', 'PASS_HANDLER_CHANGED', 'DETAIL_INPUT_CHANGED', 'CONFIRM_DIALOG_AMBIGUOUS', 'CONFIRM_BUTTON_AMBIGUOUS', 'FILTER_MISSING', 'FILTER_OPTION_AMBIGUOUS', 'FILTER_NOT_APPLIED', 'REFRESH_MISSING', 'ROW_LOST', 'ROW_BUTTON_LOST', 'ALREADY_ARMED', 'POST_HOOK_UNAVAILABLE', 'UNKNOWN_OPERATION']);
+  try {
+    const value = await (async () => {
   const ORIGIN = 'https://me.swpu.edu.cn';
   const INDEX = '/studentwork/EveryspeakCheck/Index';
   const DETAIL = '/studentwork/EveryspeakCheck/StudentInfo';
@@ -78,6 +83,16 @@ globalThis.EveryspeakPageOperation = async function everyspeakPageOperation(op, 
     return win;
   };
   const pageInfo = async () => {
+    const emptyMetadata = () => {
+      const grid = document.querySelector('#gride1'), p = grid?.p;
+      if (!p || grid.querySelectorAll('tr.jqgrow').length !== 0) return null;
+      const zero = value => value === 0 || value === '0';
+      const page = p.page === 0 || p.page === '0' ? 0 : p.page === 1 || p.page === '1' ? 1 : null;
+      const loading = [p.loading, grid.grid?.hDiv?.loading].filter(value => value !== undefined);
+      if (!zero(p.records) || !zero(p.reccount) || !zero(p.lastpage) || page === null || !loading.length || !loading.every(value => value === false)) return null;
+      return JSON.stringify([p.records, p.reccount, p.lastpage, p.page, loading]);
+    };
+    const emptyBefore = emptyMetadata();
     const view = await snapshot(window);
     const unique = selector => { const nodes = [...document.querySelectorAll(selector)]; need(nodes.length === 1, 'PAGER_AMBIGUOUS'); return nodes[0]; };
     const pager = unique('#pg_grid_pager_gride1');
@@ -88,12 +103,17 @@ globalThis.EveryspeakPageOperation = async function everyspeakPageOperation(op, 
     const infos = [...pager.querySelectorAll('.ui-paging-info')];
     need(infos.length === 1, 'PAGER_TOTAL_AMBIGUOUS');
     const totalMatch = /共\s*([\d,]+)\s*条/.exec(text(infos[0]));
-    need(/^\d+$/.test(String(input.value).trim()) && /^\d+$/.test(text(pagesNode)) && totalMatch, 'PAGER_NOT_LOADED');
-    const rawPage = Number(input.value), pages = Number(text(pagesNode)), total = Number(totalMatch[1].replace(/,/g, ''));
+    need(/^\d+$/.test(String(input.value).trim()) && /^\d+$/.test(text(pagesNode)), 'PAGER_NOT_LOADED');
+    const rawPage = Number(input.value), pages = Number(text(pagesNode));
+    const nextEnabled = visible(next) && !/(?:^|\s)(?:ui-disabled|ui-state-disabled)(?:\s|$)/.test(next.getAttribute('class') || '');
+    // jqGrid can leave the paging-info blank at zero. Blank text alone is never
+    // evidence: require explicit stable counters, no real rows and settled load.
+    const provenEmpty = !totalMatch && view.filter && view.rows.length === 0 && emptyBefore !== null && emptyBefore === emptyMetadata() && (rawPage === 0 || rawPage === 1) && pages <= 1 && !nextEnabled;
+    need(totalMatch || provenEmpty, 'PAGER_NOT_LOADED');
+    const total = totalMatch ? Number(totalMatch[1].replace(/,/g, '')) : 0;
     need(Number.isSafeInteger(total) && total >= 0 && Number.isSafeInteger(pages) && pages >= 0 && Number.isSafeInteger(rawPage), 'INVALID_PAGER');
     need(rawPage !== 0 || view.rows.length > 0 || total === 0, 'PAGER_NOT_LOADED');
     const page = rawPage || 1;
-    const nextEnabled = visible(next) && !/(?:^|\s)(?:ui-disabled|ui-state-disabled)(?:\s|$)/.test(next.getAttribute('class') || '');
     need(!total || (pages >= 1 && page <= pages), 'INVALID_PAGER');
     return { page, pages, total, nextEnabled, filter: view.filter };
   };
@@ -141,6 +161,12 @@ globalThis.EveryspeakPageOperation = async function everyspeakPageOperation(op, 
       items[0].click();
     }
     need(select.value === '2' && text(titles[0].querySelector('span')) === PENDING, 'FILTER_NOT_APPLIED');
+    // 重新检测 must also reload the school grid: the visible list can be stale
+    // even when the filter already reads 待辅导员审核. Prefer the page's own
+    // fixed refresh control and never synthesize a request.
+    const refresh = document.querySelector('#tool-refresh') || [...document.querySelectorAll('a, button, input[type="button"]')].find(node => /刷新/.test(text(node) || node.value || ''));
+    need(refresh && visible(refresh), 'REFRESH_MISSING');
+    refresh.click();
     return { ok: true };
   }
   if (op === 'open') {
@@ -257,4 +283,9 @@ globalThis.EveryspeakPageOperation = async function everyspeakPageOperation(op, 
     return { ok: true, armed: true };
   }
   fail('UNKNOWN_OPERATION');
+    })();
+    return { ok: true, value };
+  } catch (error) {
+    return { ok: false, reason: safeCodes.has(error?.message) ? error.message : 'MAIN_OPERATION_FAILED' };
+  }
 };

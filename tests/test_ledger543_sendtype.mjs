@@ -146,10 +146,13 @@ function fixture(settings = {}) {
     querySelectorAll: selector => root.querySelectorAll(selector),
     getElementById: id => root.querySelectorAll('*').find(node => node.id === id) || null
   };
-  const window = { getComputedStyle: node => node.style };
+  const location = { pathname: '/studentwork/InstructorWorkApply/FamilyAdd',
+    get href() { return `https://me.swpu.edu.cn${this.pathname}`; } };
+  const window = { getComputedStyle: node => node.style, document, location, innerWidth: 1280, innerHeight: 800 };
+  window.top = window;
   const context = vm.createContext({ window, document,
-    location: { pathname: '/studentwork/InstructorWorkApply/FamilyAdd' },
-    setTimeout, clearTimeout, Event, AbortController, URLSearchParams, atob,
+    location,
+    setTimeout, clearTimeout, Event, AbortController, URL, URLSearchParams, atob,
     File: class { constructor(parts, name) { this.name = name; this.size = parts.reduce((sum, bytes) => sum + bytes.length, 0); } },
     DataTransfer: class {
       constructor() { this.files = []; this.items = { add: file => this.files.push(file) }; }

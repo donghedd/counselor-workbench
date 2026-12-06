@@ -19,6 +19,29 @@
     const pageType = () => ({ HeartAdd: "form", DormitoryAdd: "form", FamilyAdd: "form", ContactAdd: "form",
       HeartList: "list", DormitoryList: "list", FamilyList: "list", ContactList: "list", ApplyNext: "applynext" }
       [pageName()] || "other");
+    // Guard the executing frame too: Hall can retain old, hidden form documents.
+    // This is read-only layout/route validation, not a second business detection.
+    function renderedLedger() {
+      try {
+        const url = new URL(window.location.href);
+        if (url.origin !== "https://me.swpu.edu.cn" || !/^\/studentwork\/InstructorWorkApply\/(?:Heart|Dormitory|Family)(?:List|Add)$/i.test(url.pathname)) return false;
+        let current = window;
+        while (true) {
+          if (current.document.visibilityState === "hidden" || current.innerWidth <= 0 || current.innerHeight <= 0) return false;
+          if (current === current.top) return true;
+          const frame = current.frameElement;
+          if (!frame?.isConnected) return false;
+          const parent = current.parent;
+          for (let node = frame; node; node = node.parentElement) {
+            const style = parent.getComputedStyle(node);
+            if (node.hidden || style.display === "none" || ["hidden", "collapse"].includes(style.visibility) || style.opacity === "0" || style.contentVisibility === "hidden") return false;
+          }
+          const rect = frame.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0 || rect.right <= 0 || rect.bottom <= 0 || rect.left >= parent.innerWidth || rect.top >= parent.innerHeight) return false;
+          current = parent;
+        }
+      } catch (_) { return false; }
+    }
     function talkMissingControls() {
       const missing = ids.filter(id => !element(id));
       for (const name of ["AddTableStudentTwoParent", "GetStudentAllArrayTwo", "btnSubmit"]) {
@@ -377,6 +400,7 @@
       };
     }
     async function attachPhoto(image, bytes, root) {
+      if (!renderedLedger()) throw new Error("DOCUMENT_CHANGED");
       const upload = element("upload");
       const transfer = new DataTransfer();
       transfer.items.add(new File([bytes], image.name, { type: image.mime }));
@@ -416,7 +440,7 @@
       }
       const deadline = Date.now() + 3000;
       for (;;) {
-        if (document.documentElement !== root) throw new Error("DOCUMENT_CHANGED");
+        if (!renderedLedger() || document.documentElement !== root) throw new Error("DOCUMENT_CHANGED");
         const current = element("upload");
         const imageReady = Array.isArray(window.imgFile) && window.imgFile.some(file => file?.size === bytes.length);
         const inputReady = current?.files?.length >= 1 && current.files[0].size === bytes.length;
@@ -461,11 +485,13 @@
     async function clickPrompt(prompt, button) {
       const gone = () => !prompt.isConnected || !visible(prompt);
       if (gone()) return true;
+      if (!renderedLedger()) return false;
       const deadline = Date.now() + 2000;
       const nativeClick = button instanceof HTMLElement;
       if (nativeClick) button.click();
       await new Promise(resolve => setTimeout(resolve, 300));
       if (gone()) return true;
+      if (!renderedLedger()) return false;
       if (!nativeClick || !gone()) {
         for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
           const EventType = type.startsWith("pointer") && typeof PointerEvent === "function" ? PointerEvent : MouseEvent;
@@ -710,7 +736,7 @@
         if (!result.ok) return fail(result.reason);
         students.push(result.student);
       }
-      if (document.documentElement !== root || pageType() !== "form" || talkMissingControls().length) return fail("DOCUMENT_CHANGED");
+      if (!renderedLedger() || document.documentElement !== root || pageType() !== "form" || talkMissingControls().length) return fail("DOCUMENT_CHANGED");
       if (!empty()) return fail("FORM_NOT_EMPTY");
       setValue("HeartType", type);
       for (const student of students) window.AddTableStudentTwoParent(student.raw);
@@ -848,7 +874,7 @@
       return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
     }
     function ledgerDocument(root, expected, docKey) {
-      if (document.documentElement !== root || pageName() !== expected ||
+      if (!renderedLedger() || document.documentElement !== root || pageName() !== expected ||
         (docKey != null && root.dataset.ledger543DocKey !== docKey)) throw new Error("DOCUMENT_CHANGED");
     }
     function ledgerSerialized() {
@@ -1573,6 +1599,11 @@
         function tick() {
           if (!dialogActive) return;
           try {
+            if (!renderedLedger()) {
+              stopDialogs();
+              if (!settled) finish(unknown("PAGE_HIDDEN"));
+              return;
+            }
             if (settled && (documentChanged() || pageType() !== "form")) { stopDialogs(); return; }
             if (!settled && Date.now() - startedAt >= 3000 && (documentChanged() || pageType() !== "form")) return leaving();
             const active = dialogs();
@@ -1738,8 +1769,13 @@
     }
 
     try {
+      if (["clickAdd", "fill", "fillDorm", "fillFamily", "submit", "setSendType"].includes(operation) && !renderedLedger()) {
+        if (operation === "submit") return { ok: false, kind: "unknown", proof: { dialog: "none" }, reason: "PAGE_HIDDEN" };
+        return { ok: false, clicked: false, reason: "PAGE_HIDDEN" };
+      }
       switch (operation) {
         case "detect": {
+          if (!renderedLedger()) return { pageType: "other", route: pageName() };
           const root = document.documentElement;
           if (!root.dataset.ledger543DocKey) {
             root.dataset.ledger543DocKey = Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8, "0")).join("");

@@ -1,15 +1,22 @@
 # -*- coding: utf-8 -*-
-"""信息匹配：给上传的表格补上姓名 / 专业 / 班级，并列出没出现的带班学生。
+"""信息匹配：给上传的表格补上用户选择的信息列，并列出没出现的带班学生。
 
 用户确认的规则（务必保持）：
 - 表格必须有「学号」列；
-- **只在最前面新增缺失的列（缺什么补什么），原有列、原有顺序、原有值一律不动**；
-- 学号不在带班范围（学生主表）内 → 补充的三列留空；
+- 可补的列 = 学生主表里真实存在的列（不含谈心谈话表），由前端「选择信息」勾选传入；
+  默认仍是 姓名 / 专业 / 班级；
+- **只在最前面新增「选中且原表缺失」的列（缺什么补什么），原有列、原有顺序、原有值一律不动**；
+  原表已有同名列时不重复添加；
+- 学号不在带班范围（学生主表）内 → 补充的列留空；
 - 专业列 = 专业全称（软件工程 / 网络空间安全）；
 - 班级列 = 专业全称 + 年级2位 + 班号2位，例如「软件工程202301」→「软件工程2301」、
   「网络空间202302」→「网络空间安全2302」，含义是「软件工程23级1班」；
+- 其余列直接取学生主表原值；
 - 是否包含全部同学按**学号集合**判断：重复出现、带班范围外的学号都不算；
-- 有缺人时生成 Sheet2，只含 姓名 / 学号 / 专业 / 班级，按 班级、学号 排序。
+- 有缺人时生成 Sheet2，只含 姓名 / 学号 / 专业 / 班级，按 班级、学号 排序；
+- 结果统计同时给出「行」与「人」：**人数一律按学号去重**（重复学号 3 行其实是 1 人）；
+  「重复学号」的行数取这些学号在原表里的全部出现行数（含首次），旧字段
+  `duplicate` 仍保留「第 2 次起的行数」口径不变，供旧版前端兼容。
 
 只用标准库 + 项目自带的 xlsx_io，不引入 openpyxl / pandas。
 """
@@ -32,8 +39,9 @@ SID_ALIASES = {"学号", "学生学号", "学籍号"}
 NAME_ALIASES = {"姓名", "学生姓名", "名字"}
 MAJOR_ALIASES = {"专业", "专业名称"}
 CLASS_ALIASES = {"班级", "班级名称", "行政班级"}
-# 补列顺序固定：姓名 → 专业 → 班级
-BASE_FIELDS = [("姓名", NAME_ALIASES), ("专业", MAJOR_ALIASES), ("班级", CLASS_ALIASES)]
+# 默认补列（未传 fields 时沿用旧行为）；其余列按学生主表原列名精确匹配
+DEFAULT_FIELDS = ["姓名", "专业", "班级"]
+FIELD_ALIASES = {"姓名": NAME_ALIASES, "专业": MAJOR_ALIASES, "班级": CLASS_ALIASES}
 SHEET2_HEADER = ["姓名", "学号", "专业", "班级"]
 
 
@@ -92,12 +100,18 @@ def _class_label(major, cls):
 
 
 def _roster(data_dir):
-    """带班学生：学号 → {姓名, 学号, 专业, 班级}（专业/班级都是输出格式）。"""
+    """带班学生：学号 → 完整行（姓名/学号/专业/班级为输出格式）；并返回主表可用列名。
+
+    完整行让「选择信息」勾选的任意列都能按原列名取值；只有 姓名/专业/班级 会被
+    格式化（专业全称、班级 = 专业全称+年级班号），其余列保持学生主表原值。
+    """
     path = os.path.join(data_dir, STU_FILE)
     if not os.path.exists(path):
         raise ValueError("找不到学生主表，无法进行信息匹配")
     with open(path, encoding="utf-8-sig", newline="") as f:
-        rows = list(csv.DictReader(f))
+        rd = csv.DictReader(f)
+        columns = [str(c).strip() for c in (rd.fieldnames or []) if str(c).strip()]
+        rows = list(rd)
     if not rows:
         raise ValueError("学生主表为空，无法进行信息匹配")
     major_set = sorted({str(r.get("专业") or "").strip() for r in rows} - {""})
@@ -115,10 +129,13 @@ def _roster(data_dir):
         if not sid:
             continue
         major = _major_full(r, major_set, prefix_map)
-        out[sid] = {"姓名": str(r.get("姓名") or "").strip(), "学号": sid,
-                    "专业": major,
-                    "班级": _class_label(major, str(r.get("班级") or "").strip())}
-    return out
+        info = {str(k).strip(): str(v or "").strip() for k, v in r.items() if k}
+        info["姓名"] = str(r.get("姓名") or "").strip()
+        info["学号"] = sid
+        info["专业"] = major
+        info["班级"] = _class_label(major, str(r.get("班级") or "").strip())
+        out[sid] = info
+    return out, columns
 
 
 def _read_grid(fname, data):
@@ -166,23 +183,43 @@ def _out_name(fname):
     return "信息匹配_%s_%s.xlsx" % (stem, ts)
 
 
-def match_file(fname, data, data_dir):
-    """主入口：返回可直接 _json 的结果（xlsx 以 base64 传回前端下载）。"""
+def match_file(fname, data, data_dir, fields=None):
+    """主入口：返回可直接 _json 的结果（xlsx 以 base64 传回前端下载）。
+
+    fields 为「选择信息」勾选的列名（默认 姓名/专业/班级）。只保留学生主表里
+    真实存在、且不是匹配键「学号」的列；原表已有的列不重复添加。
+    """
     header, rows = _read_grid(fname, data)
     sid_idx = _find_col(header, SID_ALIASES)
     if sid_idx is None:
         raise ValueError("表格里必须有「学号」列")
-    roster = _roster(data_dir)
-    add_cols = [label for label, aliases in BASE_FIELDS if _find_col(header, aliases) is None]
+    roster, roster_cols = _roster(data_dir)
+    if fields is None:
+        wanted = list(DEFAULT_FIELDS)
+    else:
+        if not isinstance(fields, (list, tuple)):
+            raise ValueError("字段选择无效")
+        wanted = []
+        for col in fields:
+            col = str(col).strip()
+            # 学号是匹配键、不在主表里的列、重复项都忽略，避免凭空造列
+            if not col or col == "学号" or col not in roster_cols or col in wanted:
+                continue
+            wanted.append(col)
+    add_cols = [c for c in wanted
+                if _find_col(header, FIELD_ALIASES.get(c, {c})) is None]
 
     out_header = add_cols + header
     widths = [{"姓名": 14, "专业": 22, "班级": 24}.get(c, 18) for c in add_cols] + [18] * len(header)
     out_rows = []
     seen = set()
+    sid_counts = {}          # 学号 → 原表里出现的行数（用于「行/人」去重统计）
     matched = 0
     out_scope = 0
     empty_sid = 0
-    duplicate = 0
+    duplicate = 0            # 旧口径：同一学号第 2 次起的行数，保留供旧版前端兼容
+    matched_sids = set()
+    out_scope_sids = set()
     for r in rows:
         sid = _norm_sid(r[sid_idx] if sid_idx < len(r) else "")
         info = roster.get(sid) if sid else None
@@ -193,11 +230,21 @@ def match_file(fname, data, data_dir):
                 duplicate += 1
             else:
                 seen.add(sid)
+            sid_counts[sid] = sid_counts.get(sid, 0) + 1
             if info:
                 matched += 1
+                matched_sids.add(sid)
             else:
                 out_scope += 1
+                out_scope_sids.add(sid)
         out_rows.append([(info.get(c, "") if info else "") for c in add_cols] + r)
+
+    # 「人」一律按学号去重：重复学号 3 行其实是 1 人。
+    # 「重复学号」的「行」取这些学号在原表里的全部出现行数（含首次），
+    # 与去重人数形成直观的 3行/1人；旧字段 duplicate 口径不变。
+    dup_sids = [s for s, c in sid_counts.items() if c > 1]
+    duplicate_rows = sum(sid_counts[s] for s in dup_sids)
+    duplicate_persons = len(dup_sids)
 
     missing = [roster[s] for s in roster if s not in seen]
     missing.sort(key=lambda x: (x["班级"], x["学号"]))
@@ -215,12 +262,18 @@ def match_file(fname, data, data_dir):
         "missingList": [[m["姓名"], m["学号"], m["专业"], m["班级"]] for m in missing],
         "stats": {
             "added": add_cols,
+            "selected": wanted,
             "rows": len(rows),
             "matched": matched,
+            "matchedPersons": len(matched_sids),
             "outOfScope": out_scope,
+            "outOfScopePersons": len(out_scope_sids),
             "emptySid": empty_sid,
             "duplicate": duplicate,
+            "duplicateRows": duplicate_rows,
+            "duplicatePersons": duplicate_persons,
             "roster": len(roster),
             "missing": len(missing),
+            "missingRows": len(missing),
         },
     }

@@ -206,7 +206,11 @@ def _safe_name(name):
 
 
 class _JsApi:
-    """给页面提供的少量本地能力（WebView2 默认禁止浏览器下载，这里直接落盘）。"""
+    """给页面提供的少量本地能力（WebView2 默认禁止浏览器下载，这里弹另存为后落盘）。"""
+
+    def save_as_capable(self):
+        """供前端识别「本程序的保存接口会先让用户选地址」；旧版 exe 没有这个方法。"""
+        return True
 
     def choose_directory(self):
         """只返回用户明确选择的目录；取消/不可用返回空字符串。"""
@@ -221,18 +225,35 @@ class _JsApi:
             return ""
 
     def save_bytes(self, filename, b64):
+        """所有下载都先弹「另存为」让用户选保存地址；取消就返回 cancelled，不落盘。"""
         name = _safe_name(filename)
-        folder = _downloads_dir()
         try:
             data = base64.b64decode(b64 or "")
         except Exception:
             return {"ok": False, "msg": "数据解码失败"}
-        stem, ext = os.path.splitext(name)
-        path = os.path.join(folder, name)
-        n = 2
-        while os.path.exists(path):          # 同名不覆盖，自动加序号
-            path = os.path.join(folder, "%s(%d)%s" % (stem, n, ext))
-            n += 1
+        _, ext = os.path.splitext(name)
+        low = ext.lower()
+        if low == ".csv":
+            types = ("CSV 文件 (*.csv)",)
+        elif low in (".xlsx", ".xlsm"):
+            types = ("Excel 文件 (*.xlsx;*.xlsm)",)
+        else:
+            types = ()
+        try:
+            import webview
+            if not webview.windows:
+                return {"ok": False, "msg": "无法打开保存窗口"}
+            dlg = webview.FileDialog.SAVE if hasattr(webview, "FileDialog") else webview.SAVE_DIALOG
+            selected = webview.windows[0].create_file_dialog(
+                dlg, directory=_downloads_dir(), save_filename=name, file_types=types)
+            if not selected:               # 用户在「另存为」里点了取消
+                return {"ok": False, "cancelled": True}
+            path = str(selected[0])
+            if ext and not os.path.splitext(path)[1]:
+                path += ext                 # 只改了名字、没写扩展名时补上
+        except Exception as e:
+            _log("选择保存位置失败：%s" % e)
+            return {"ok": False, "msg": "选择保存位置失败：%s" % e}
         try:
             with open(path, "wb") as f:
                 f.write(data)
@@ -240,7 +261,7 @@ class _JsApi:
             _log("保存文件失败：%s" % e)
             return {"ok": False, "msg": "写入失败：%s" % e}
         _log("已保存：%s" % path)
-        return {"ok": True, "path": path, "dir": folder,
+        return {"ok": True, "path": path, "dir": os.path.dirname(path),
                 "name": os.path.basename(path), "size": len(data)}
 
     def open_folder(self, path):

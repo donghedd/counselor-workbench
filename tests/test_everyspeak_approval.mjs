@@ -76,7 +76,7 @@ function fixture() {
   const consoleCalls = [];
   const errors = [];
   const alive = new Map();
-  const options = { failStorage: false, corruptReadback: false, failReadbackOnce: false, badNextRead: false, reorderKeys: false, hashDelayMs: 0, postResult: true, loseResult: false, disconnectBeforeResult: false, slowWrite: 0 };
+  const options = { failStorage: false, corruptReadback: false, failReadbackOnce: false, badNextRead: false, reorderKeys: false, hashDelayMs: 0, dropMainException: false, postResult: true, loseResult: false, disconnectBeforeResult: false, slowWrite: 0 };
   class Clock extends Date { static now() { return now; } }
   const crypto = {
     randomUUID: () => `fictional-token-${++next}`,
@@ -120,6 +120,8 @@ function fixture() {
     });
     grid.map['tr.jqgrow'] = rows.slice(0, pageSize);
     doc.map['#ApplyState'] = [select]; doc.map['#gride1'] = [grid];
+    const toolRefresh = new Node('刷新'); toolRefresh.attrs.onclick = 'refresh()';
+    doc.map['#tool-refresh'] = [toolRefresh];
     doc.map['#gride1 tr.jqgrow'] = grid.map['tr.jqgrow'];
     const pager = new Node(), pageInput = new Node(), pagesNode = new Node(), nextButton = new Node(), pagingInfo = new Node();
     pageInput.value = '1';
@@ -129,7 +131,7 @@ function fixture() {
     doc.map['#input_grid_pager_gride1 input.ui-pg-input'] = [pageInput];
     doc.map['#sp_1_grid_pager_gride1'] = [pagesNode];
     doc.map['#next_grid_pager_gride1'] = [nextButton];
-    const tab = { tabId, indexFrame: 11, detailFrame: 12, doc, win, top, topDoc, select, span, title, item, wrapper, grid, rows, pageSize, pager, pageInput, pagesNode, nextButton, pagingInfo, detail: null, callbacks: 0 };
+    const tab = { tabId, indexFrame: 11, detailFrame: 12, doc, win, top, topDoc, select, span, title, item, wrapper, grid, rows, pageSize, pager, pageInput, pagesNode, nextButton, pagingInfo, toolRefresh, detail: null, callbacks: 0 };
     tab.refreshPager = () => {
       pagesNode.textContent = String(Math.ceil(tab.rows.length / pageSize));
       pagingInfo.textContent = `1 - ${Math.min(pageSize, tab.rows.length)}　共 ${tab.rows.length} 条`;
@@ -214,9 +216,17 @@ function fixture() {
         if (!win) throw new Error('FRAME_LOST');
         const context = win.context ||= frameContext(win);
         context.__args = options.reorderKeys ? reorderKeys(spec.args) : spec.args;
-        const result = vm.runInContext(`(${spec.func.toString()})(...__args)`, context);
-        results.push({ frameId, result: clone(await result) });
+        try {
+          const result = vm.runInContext(`(${spec.func.toString()})(...__args)`, context);
+          results.push({ frameId, result: clone(await result) });
+        } catch (error) {
+          // Explicit simulation of absent InjectionResult on an async MAIN
+          // exception. Actual Chromium transport must be tested separately.
+          if (!options.dropMainException) throw error;
+          results.push({ frameId });
+        }
       }
+      if (spec.target.allFrames && options.probeTransport) return options.probeTransport(results);
       return results;
     } }
   };
@@ -274,16 +284,18 @@ test('manifest is independent, Index-only all_frames MAIN permissions, no releas
   assert.doesNotMatch(pageSource, /fetch\(|XMLHttpRequest/);
 });
 
-test('filter clicks real title and exact li and verifies native + visible layers', async () => {
+test('filter clicks real title and exact li, then the school refresh control, and verifies native + visible layers', async () => {
   const f = fixture(), tab = f.addTab(), c = f.client();
   tab.select.value = '0'; tab.span.textContent = '全部';
   assert.equal((await c.send('filter')).ok, true);
   assert.equal(tab.title.clicks, 1); assert.equal(tab.item.clicks, 1);
+  assert.equal(tab.toolRefresh.clicks, 1);
   assert.equal((await c.send('scan')).value.filter, true);
   tab.item.onClick = () => { tab.select.value = '2'; }; // stale visual label
   tab.span.textContent = '全部';
   const bad = await c.send('filter');
   assert.equal(bad.ok, false); assert.match(bad.reason, /FILTER_NOT_APPLIED/);
+  assert.equal(tab.toolRefresh.clicks, 1);
   assert.equal(f.requests.length, 0);
 });
 
@@ -373,19 +385,34 @@ test('account, filter, ordering, iframe loss and Index document loss stop before
   });
 });
 
-test('storage failure at authorization blocks original school POST and prevents retries', async () => {
+test('storage failure at authorization gives no durable grant or dispatch; release invents no attempt and restart stays explicit', async () => {
   const f = fixture(); f.addTab(); const c = f.client();
   await c.begin(); await c.setup();
   // confirm must save its phase; fail only the subsequent authorize write.
   const tab = f.tabs.get(1);
   const originalBridge = tab.win.postMessage;
-  tab.win.postMessage = data => { if (data.kind === 'authorize') f.options.failStorage = true; return originalBridge(data); };
-  await c.send('confirm'); await drain();
+  let authorizeReply, resultReply;
+  tab.win.postMessage = async data => {
+    if (data.kind === 'authorize') f.options.failStorage = true;
+    await originalBridge(data);
+    if (data.kind === 'authorize') authorizeReply = true;
+    if (data.kind === 'result') resultReply = true;
+  };
+  await c.send('confirm');
+  await boundedFixtureWait(() => authorizeReply && resultReply, () => ({ authorizeReply, resultReply, requests: f.requests.length, state: receiptDiagnostics(f) }));
   assert.equal(f.requests.length, 0);
+  assert.equal(f.storage[STATE_KEY].lock.current.phase, 'confirming');
+  assert.equal(Object.hasOwn(f.storage[STATE_KEY].attempts, 'fiction-A'), false);
   f.options.failStorage = false;
   assert.equal((await c.send('end')).ok, true);
-  assert.equal(f.storage[STATE_KEY].attempts['fiction-A'].outcome, 'unknown');
-  assert.equal((await c.begin()).ok, false);
+  assert.equal(Object.hasOwn(f.storage[STATE_KEY].attempts, 'fiction-A'), false);
+  assert.equal(f.storage[STATE_KEY].lastAttemptAt, 0);
+  assert.equal((await c.begin()).reason, 'DETAIL_ALREADY_OPEN');
+  tab.detail = null;
+  assert.equal((await c.send('scan')).blocked, false);
+  assert.equal(f.storage[STATE_KEY].lock, null);
+  assert.equal((await c.begin()).ok, true);
+  assert.equal(f.requests.length, 0);
 });
 
 test('persistent lock rejects simultaneous second tab and cross-client run spoofing', async () => {
@@ -399,14 +426,15 @@ test('persistent lock rejects simultaneous second tab and cross-client run spoof
   assert.equal((await b.begin()).ok, true);
 });
 
-test('lost owner after refresh preserves unknown journal; no automatic retry of same ID', async () => {
+test('lost owner before any grant releases opening without manufacturing an attempt; restart is explicit', async () => {
   const f = fixture(); f.addTab(); const a = f.client();
   await a.begin(); await a.send('open');
   f.alive.delete(1); f.addTab(); // replace Index document, same pending ID
   const refreshed = f.client(1, 'client-refreshed', 'doc-refreshed');
-  const reply = await refreshed.begin();
-  assert.equal(reply.ok, false); assert.match(reply.reason, /PREVIOUS_ATTEMPT/);
-  assert.equal(f.storage[STATE_KEY].attempts['fiction-A'].outcome, 'unknown');
+  assert.equal((await refreshed.send('scan')).blocked, false);
+  assert.equal(Object.hasOwn(f.storage[STATE_KEY].attempts, 'fiction-A'), false);
+  assert.equal(f.storage[STATE_KEY].lock, null);
+  assert.equal((await refreshed.begin()).ok, true);
   assert.equal((await a.send('open')).ok, false);
   assert.equal(f.requests.length, 0);
 });
@@ -472,7 +500,7 @@ test('mismatched callback token/result cannot fabricate explicit success', async
   assert.equal(f.requests.length, 0);
 });
 
-test('confirmation mounted in Index/top instead of detail is untouched and journaled unknown', async t => {
+test('confirmation mounted in Index/top instead of detail is untouched; no pre-grant attempt is invented', async t => {
   for (const location of ['Index', 'Hall']) await t.test(location, async () => {
     const f = fixture(), tab = f.addTab(), c = f.client();
     await c.begin(); await c.setup();
@@ -485,7 +513,9 @@ test('confirmation mounted in Index/top instead of detail is untouched and journ
     assert.equal(detail.confirm.clicks, 0);
     assert.equal(f.requests.length, 0);
     await c.send('end');
-    assert.equal(f.storage[STATE_KEY].attempts['fiction-A'].outcome, 'unknown');
+    assert.equal(Object.hasOwn(f.storage[STATE_KEY].attempts, 'fiction-A'), false);
+    assert.equal(f.storage[STATE_KEY].lock, null);
+    // Detail still exists: no new batch may start until manual review/close.
     assert.equal((await c.begin()).ok, false);
   });
 });
@@ -576,7 +606,7 @@ function contentFixture({ confirmStart = true, outcome = 'success', requestStop 
         calls.push(message.op);
         messages.push(message);
         if (backend) return backend(message);
-        if (review.failReadOp === message.op) return { ok: false, reason: review.failReadReason };
+        if (review.failReadOp === message.op) return { ok: false, reason: review.failReadReason, ...(review.failReadStage ? { stage: review.failReadStage } : {}) };
         switch (message.op) {
           case 'filter': return { ok: true };
           case 'scan':
@@ -593,7 +623,9 @@ function contentFixture({ confirmStart = true, outcome = 'success', requestStop 
             // the post-return list check loses its frame, not the submission.
             if (failNextWorkAfterReturn && completed > 0) return { ok: false, reason: 'FRAME_LOST' };
             return completed === 2 ? { ok: true, complete: true, page: 1, pages: 0 } : { ok: true, ready: true, page: 1, pages: 1 };
-          case 'findDetail': return { ok: true, ready: true };
+          case 'findDetail':
+            if (review.discoveryError) return { ok: false, ...review.discoveryError };
+            return review.discoveryWaiting ? { ok: true, waiting: true, stage: 'DETAIL_DISCOVERY', lastReadError: 'FRAME_LOST', operation: 'findDetail' } : { ok: true, ready: true };
           case 'state': return phase === 'result' ? { ok: true, attempt: { outcome }, current: { phase: 'result' }, waitMs: 0 } : { ok: true, waitMs: 0 };
           case 'prepare': return { ok: true, token: 'fiction-token' };
           case 'confirm':
@@ -641,7 +673,7 @@ test('explicit start cancellation performs no approval; panel resources are exte
   assert.deepEqual(f.calls, ['filter', 'scan', 'scan', 'pageInfo']);
   assert.equal(f.resources.length, 2);
   assert.equal(f.consoleCalls.length, 0);
-  assert.match(f.nodes.get('approval-status').textContent, /第1页/);
+  assert.equal(f.nodes.get('approval-status').textContent, '');
 });
 
 test('stop completes current explicit receipt and return, never opens next record; progress remains numeric', async () => {
@@ -1221,7 +1253,7 @@ test('a different tab cannot reclaim a legitimately starting lock before its beg
   assert.equal((await a.send('end')).ok, true);
 });
 
-test('orphan reclaim still quarantines an unknown current ID and never resets a nonzero dispatch timestamp', async () => {
+test('orphan reclaim before grant does not invent an attempt or reset a nonzero dispatch timestamp', async () => {
   const f = fixture(); f.addTab(); const a = f.client();
   await a.begin(); await a.send('open');
   const timestamp = 99001;
@@ -1230,10 +1262,13 @@ test('orphan reclaim still quarantines an unknown current ID and never resets a 
   const reloaded = f.client(1, 'new-content', 'new-doc');
   const scan = await reloaded.send('scan');
   assert.equal(scan.ok, true);
-  assert.equal(scan.blocked, true);
-  assert.equal(f.storage[STATE_KEY].attempts['fiction-A'].outcome, 'unknown');
+  assert.equal(scan.blocked, false);
+  assert.equal(Object.hasOwn(f.storage[STATE_KEY].attempts, 'fiction-A'), false);
   assert.equal(f.storage[STATE_KEY].lastAttemptAt, timestamp);
-  assert.equal((await reloaded.begin()).ok, false);
+  // Opening created a detail: it must still be manually closed before restart.
+  assert.equal((await reloaded.begin()).reason, 'DETAIL_ALREADY_OPEN');
+  f.tabs.get(1).detail = null;
+  assert.equal((await reloaded.begin()).ok, true);
   assert.equal(f.requests.length, 0);
 });
 
@@ -1272,8 +1307,9 @@ test('recovery gate: explicit complete rescan clears only batch uncertainty when
   await f.nodes.get('approval-scan').click();
   assert.equal(f.nodes.get('approval-root').dataset.state, 'idle');
   assert.equal(f.nodes.get('approval-start').disabled, false);
-  assert.match(f.nodes.get('approval-status').textContent, /原始停止码：TIMEOUT_RESULT_UNKNOWN/);
-  assert.match(f.nodes.get('approval-status').textContent, /服务器已返回成功，但返回列表未核实/);
+  assert.doesNotMatch(f.nodes.get('approval-status').textContent, /原始停止码：/);
+  assert.ok(f.nodes.get('approval-log').children.some(item => /原始停止码：TIMEOUT_RESULT_UNKNOWN/.test(item.textContent)));
+  assert.ok(f.nodes.get('approval-log').children.some(item => /服务器已返回成功，但返回列表未核实/.test(item.textContent)));
   assert.equal(f.calls.filter(op => op === 'confirm').length, writesBefore);
   assert.equal(f.calls.filter(op => op === 'begin').length, beginsBefore);
   assert.equal(f.consoleCalls.length, 0);
@@ -1304,8 +1340,9 @@ test('recovery gate: a vanished unknown stays a review warning but fresh unattem
   assert.equal(f.nodes.get('approval-root').dataset.state, 'idle');
   assert.equal(f.nodes.get('approval-start').disabled, false);
   const status = f.nodes.get('approval-status').textContent;
-  assert.match(status, /申请结果不明/);
-  assert.match(status, /SUBMISSION_TIMEOUT/);
+  assert.equal(status, '');
+  assert.doesNotMatch(status, /申请结果不明|SUBMISSION_TIMEOUT/);
+  assert.ok(f.nodes.get('approval-log').children.some(item => /历史记录（不阻止当前队列启动）/.test(item.textContent) && /SUBMISSION_TIMEOUT/.test(item.textContent)));
   assert.doesNotMatch(status, /原始停止码：/);
   assert.equal(f.calls.includes('begin'), false);
   assert.equal(f.calls.includes('confirm'), false);
@@ -1670,4 +1707,449 @@ test('empty scan: actual live lock on another tab still blocks an otherwise empt
   assert.deepEqual(f.storage, saved);
   assert.equal(f.requests.length, 0);
   assert.equal(ui.calls.some(op => ['begin', 'open', 'prepare', 'confirm', 'bridge'].includes(op)), false);
+});
+
+test('MAIN transport: async pager exception retains its fixed reason and operation stage despite lost exception transport', async () => {
+  const { f, tab, ui } = emptyScanFixture(); f.options.dropMainException = true;
+  tab.pagingInfo.textContent = '无记录';
+  const result = await f.client().send('pageInfo');
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'PAGER_NOT_LOADED');
+  assert.equal(result.stage, 'PAGE_INFO');
+  await ui.mounted(); await ui.nodes.get('approval-scan').click();
+  assert.notEqual(ui.nodes.get('approval-root').dataset.state, 'complete');
+  assert.match(ui.nodes.get('approval-status').textContent, /PAGER_NOT_LOADED/);
+  assert.match(ui.nodes.get('approval-status').textContent, /PAGE_INFO/);
+  assert.equal(f.requests.length, 0);
+  assert.equal(f.storageWrites.length, 0);
+});
+
+test('MAIN transport: stage distinguishes filter/scan/pageInfo/probe failures without any page text', async t => {
+  for (const stage of ['FILTER', 'SCAN', 'PAGE_INFO', 'PROBE']) await t.test(stage, async () => {
+    const { f, tab, ui } = emptyScanFixture(); f.options.dropMainException = true;
+    if (stage === 'FILTER') tab.wrapper.map['.boxwrap > a.select-tit'] = [];
+    if (stage === 'SCAN') tab.doc.map['#gride1'] = [];
+    if (stage === 'PAGE_INFO') tab.pagingInfo.textContent = '合成姓名电话19900009999无记录';
+    if (stage === 'PROBE') {
+      f.addDetail(1, 'fiction-child');
+      Object.defineProperty(tab.detail.win, 'parent', { get() { throw new Error('合成姓名电话19900009999'); } });
+    }
+    const expected = { FILTER: 'FILTER_MISSING', SCAN: 'GRID_MISSING', PAGE_INFO: 'PAGER_NOT_LOADED', PROBE: 'MAIN_OPERATION_FAILED' };
+    const reply = await f.client().send(stage === 'FILTER' ? 'filter' : stage === 'PAGE_INFO' ? 'pageInfo' : 'scan');
+    assert.equal(reply.ok, false);
+    assert.equal(reply.reason, expected[stage]);
+    assert.equal(reply.stage, stage);
+    assert.equal(JSON.stringify(reply).includes('19900009999'), false);
+    await ui.mounted(); await ui.nodes.get('approval-scan').click();
+    assert.notEqual(ui.nodes.get('approval-root').dataset.state, 'complete');
+    assert.match(ui.nodes.get('approval-status').textContent, new RegExp(stage));
+    assert.equal(f.requests.length, 0);
+    assert.equal(f.storageWrites.length, 0);
+  });
+});
+
+test('MAIN transport: probe null is a successful non-detail result; real missing frame stays stopped', async () => {
+  const { f, ui } = emptyScanFixture(); f.options.dropMainException = true;
+  assert.equal((await f.client().send('scan')).hasDetail, false);
+  await ui.mounted(); await ui.nodes.get('approval-scan').click();
+  assert.equal(ui.nodes.get('approval-root').dataset.state, 'complete');
+  f.tabs.delete(1);
+  await ui.nodes.get('approval-scan').click();
+  assert.equal(ui.nodes.get('approval-root').dataset.state, 'uncertain');
+  assert.match(ui.nodes.get('approval-status').textContent, /FRAME_LOST.*FILTER/);
+  assert.equal(f.requests.length, 0);
+});
+
+test('empty metadata: blank pager requires consistent explicit zero jqGrid counters and settled loading', async () => {
+  const { f, tab, ui } = emptyScanFixture({ rawPage: '0', pages: '0', priorOutcome: 'unknown' });
+  tab.pagingInfo.textContent = '';
+  tab.grid.p = { records: 0, reccount: 0, lastpage: 0, page: 0, loading: false };
+  await ui.mounted(); await ui.nodes.get('approval-scan').click();
+  assert.equal(ui.nodes.get('approval-root').dataset.state, 'complete');
+  assert.match(ui.nodes.get('approval-status').textContent, /当前没有待审核项/);
+  assert.match(ui.nodes.get('approval-status').textContent, /结果不明/);
+  assert.equal(f.storage[STATE_KEY].attempts['64710'].outcome, 'unknown');
+  assert.equal(f.storage[STATE_KEY].lastAttemptAt, 99000);
+  assert.equal(f.requests.length, 0);
+  assert.equal(f.storageWrites.length, 0);
+});
+
+test('empty metadata: actual jqGrid hDiv loading flag also proves settled empty without calling new APIs', async () => {
+  const { f, tab, ui } = emptyScanFixture({ rawPage: '1', pages: '0' });
+  tab.pagingInfo.textContent = '无记录';
+  tab.grid.p = { records: '0', reccount: 0, lastpage: 0, page: '1' };
+  tab.grid.grid = { hDiv: { loading: false } };
+  await ui.mounted(); await ui.nodes.get('approval-scan').click();
+  assert.equal(ui.nodes.get('approval-root').dataset.state, 'complete');
+  assert.equal(f.requests.length, 0);
+});
+
+test('empty metadata: missing/loading/nonzero/inconsistent metadata or DOM cannot fabricate zero', async t => {
+  const mutations = [
+    ['no-p', tab => { delete tab.grid.p; }],
+    ['no-loading', tab => { delete tab.grid.p.loading; }],
+    ['loading-true', tab => { tab.grid.p.loading = true; }],
+    ['loading-conflict', tab => { tab.grid.grid = { hDiv: { loading: true } }; }],
+    ['records-positive', tab => { tab.grid.p.records = 1; }],
+    ['record-count-positive', tab => { tab.grid.p.reccount = 1; }],
+    ['last-page-positive', tab => { tab.grid.p.lastpage = 1; }],
+    ['metadata-page-two', tab => { tab.grid.p.page = 2; }],
+    ['pager-pages-two', tab => { tab.pagesNode.textContent = '2'; }],
+    ['enabled-next', tab => { tab.nextButton.attrs.class = 'ui-pg-button'; }],
+    ['actual-nonpending-row', tab => { const row = new Node(); row.id = 'fiction-other'; row.map.td = [new Node('已通过')]; tab.grid.map['tr.jqgrow'] = [row]; }],
+    ['explicit-nonzero-total', tab => { tab.pagingInfo.textContent = '0 - 0 共 2 条'; }],
+    ['metadata-changes-during-snapshot', tab => {
+      const original = tab.grid.querySelectorAll.bind(tab.grid); let reads = 0;
+      tab.grid.querySelectorAll = selector => { if (selector === 'tr.jqgrow' && ++reads % 4 === 0) tab.grid.p.records = 1; return original(selector); };
+    }]
+  ];
+  for (const [name, mutate] of mutations) await t.test(name, async () => {
+    const { f, tab, ui } = emptyScanFixture({ rawPage: '0', pages: '0' });
+    tab.pagingInfo.textContent = '';
+    tab.grid.p = { records: 0, reccount: 0, lastpage: 0, page: 0, loading: false };
+    mutate(tab);
+    await ui.mounted(); await ui.nodes.get('approval-scan').click();
+    assert.notEqual(ui.nodes.get('approval-root').dataset.state, 'complete');
+    assert.equal(ui.nodes.get('approval-start').disabled, true);
+    assert.equal(f.requests.length, 0);
+    assert.equal(f.storageWrites.length, 0);
+  });
+});
+
+test('empty metadata: localized info text is irrelevant to structural zero proof, never returned or persisted', async t => {
+  for (const info of ['没有记录可显示', '无记录可显示', 'localized fictional empty label', '示']) {
+    for (const metadata of [true, false]) await t.test(`metadata=${metadata}`, async () => {
+      const { f, tab, ui } = emptyScanFixture({ rawPage: '0', pages: '0' });
+      tab.pagingInfo.textContent = info;
+      if (metadata) tab.grid.p = { records: 0, reccount: 0, lastpage: 0, page: 0, loading: false };
+      const reply = await f.client().send('pageInfo');
+      assert.equal(reply.ok, metadata);
+      assert.equal(JSON.stringify(reply).includes(info), false);
+      await ui.mounted(); await ui.nodes.get('approval-scan').click();
+      assert.equal(ui.nodes.get('approval-root').dataset.state === 'complete', metadata);
+      assert.equal(f.requests.length, 0);
+      assert.equal(f.storageWrites.length, 0);
+    });
+  }
+});
+
+async function releaseFixture(phase) {
+  const f = fixture(), tab = f.addTab(), c = f.client();
+  assert.equal((await c.begin()).ok, true);
+  assert.equal((await c.send('open')).ok, true);
+  if (phase !== 'opening') assert.equal((await c.send('findDetail')).ready, true);
+  if (['prepared', 'confirming'].includes(phase)) assert.equal((await c.send('prepare')).ok, true);
+  if (phase === 'confirming') {
+    // Real confirm is armed but the school callback has not requested a grant.
+    tab.detail.confirm.onClick = () => {};
+    assert.equal((await c.send('confirm')).ok, true);
+  }
+  if (!['opening', 'detail', 'prepared', 'confirming'].includes(phase)) f.storage[STATE_KEY].lock.current.phase = phase;
+  return { f, tab, c };
+}
+
+async function releaseLock(f, c, mode) {
+  if (mode === 'end') return c.send('end');
+  f.alive.delete(1);
+  return f.client(1, 'explicit-new-client', 'new-document').send('scan');
+}
+
+test('release contract: each explicit pre-grant phase releases without creating attempts; only explicit fresh begin restarts', async t => {
+  for (const mode of ['end', 'lost-owner']) for (const phase of ['opening', 'detail', 'prepared', 'confirming']) await t.test(`${mode}/${phase}`, async () => {
+    const { f, tab, c } = await releaseFixture(phase);
+    const history = { 'historical-unknown': { outcome: 'unknown', reason: 'SUBMISSION_TIMEOUT', at: 777, token: 'unchanged-historical' } };
+    f.storage[STATE_KEY].attempts = clone(history);
+    f.storage[STATE_KEY].lastAttemptAt = 99000;
+    assert.equal((await releaseLock(f, c, mode)).ok, true);
+    assert.equal(f.storage[STATE_KEY].lock, null);
+    assert.deepEqual(f.storage[STATE_KEY].attempts, history);
+    assert.equal(f.storage[STATE_KEY].lastAttemptAt, 99000);
+    assert.equal(f.requests.length, 0);
+    // A detail opened before stop must still be reviewed/closed by the user.
+    const fresh = f.client(1, 'manual-restart-client', 'manual-restart-doc');
+    assert.equal((await fresh.begin()).reason, 'DETAIL_ALREADY_OPEN');
+    tab.detail = null;
+    const reviewed = await fresh.send('scan');
+    assert.equal(reviewed.blocked, false);
+    assert.equal(f.storage[STATE_KEY].lock, null);
+    assert.equal((await fresh.begin()).ok, true);
+    assert.deepEqual(f.storage[STATE_KEY].attempts, history);
+    assert.equal(f.storage[STATE_KEY].lastAttemptAt, 99000);
+    assert.equal(f.requests.length, 0);
+  });
+});
+
+test('release contract: every existing outcome preserves reason/at/token exactly, and confirmed success is never downgraded', async t => {
+  const records = [
+    { outcome: 'unknown', reason: 'SUBMISSION_TIMEOUT', at: 12345, token: 'original-token' },
+    { outcome: 'unknown', reason: 'AWAITING_EXPLICIT_SERVER_RESULT', at: 23456, token: 'original-grant-token' },
+    { outcome: 'failed', reason: 'SERVER_CALLBACK', at: 34567, token: 'original-failed-token' },
+    { outcome: 'success', reason: 'SERVER_CALLBACK', at: 45678, token: 'original-success-token', returnState: 'confirmed' },
+    { outcome: 'success', reason: 'SERVER_CALLBACK', at: 45679, token: 'original-success-token', returnState: 'unknown' },
+    { outcome: 'success', reason: 'SERVER_CALLBACK', at: 45680, token: 'original-success-token', returnState: 'pending' }
+  ];
+  for (const mode of ['end', 'lost-owner']) for (const record of records) await t.test(`${mode}/${record.outcome}/${record.reason}/${record.returnState || 'none'}`, async () => {
+    const { f, c } = await releaseFixture('dispatched');
+    f.storage[STATE_KEY].attempts['fiction-A'] = clone(record);
+    // A zero timestamp is not authority to erase or reinterpret any attempt.
+    f.storage[STATE_KEY].lastAttemptAt = 0;
+    assert.equal((await releaseLock(f, c, mode)).ok, true);
+    const expected = clone(record);
+    if (expected.outcome === 'success' && expected.returnState === 'pending') expected.returnState = 'unknown';
+    assert.deepEqual(f.storage[STATE_KEY].attempts['fiction-A'], expected);
+    assert.equal(f.storage[STATE_KEY].lastAttemptAt, 0);
+    assert.equal(f.storage[STATE_KEY].lock, null);
+    assert.equal((await f.client(1, 'fresh-manual', 'fresh-doc').send('scan')).blocked, true);
+    assert.equal((await f.client(1, 'fresh-manual', 'fresh-doc').begin()).reason, 'PREVIOUS_ATTEMPT_REQUIRES_MANUAL_REVIEW');
+    assert.equal(f.requests.length, 0);
+  });
+});
+
+test('release contract: a preexisting historical unknown wins over every pre-grant phase even with a zero dispatch timestamp', async t => {
+  for (const mode of ['end', 'lost-owner']) for (const phase of ['opening', 'detail', 'prepared', 'confirming']) await t.test(`${mode}/${phase}`, async () => {
+    const { f, c } = await releaseFixture(phase);
+    const historical = { outcome: 'unknown', at: 1796550637777, reason: 'BATCH_STOPPED', token: 'historical-token-retained' };
+    f.storage[STATE_KEY].attempts['fiction-A'] = clone(historical);
+    f.storage[STATE_KEY].lastAttemptAt = 0;
+    assert.equal((await releaseLock(f, c, mode)).ok, true);
+    assert.deepEqual(f.storage[STATE_KEY].attempts['fiction-A'], historical);
+    assert.equal(f.storage[STATE_KEY].lastAttemptAt, 0);
+    assert.equal((await f.client(1, 'human-recheck', 'new-doc').send('scan')).blocked, true);
+    assert.equal((await f.client(1, 'human-recheck', 'new-doc').begin()).reason, 'PREVIOUS_ATTEMPT_REQUIRES_MANUAL_REVIEW');
+    assert.equal(f.requests.length, 0);
+  });
+});
+
+test('release contract: authorization set succeeds but readback fails, so the durable unknown and dispatch bound survive release', async t => {
+  for (const mode of ['end', 'lost-owner']) await t.test(mode, async () => {
+    const { f, c } = await releaseFixture('confirming');
+    const token = f.storage[STATE_KEY].lock.current.token;
+    f.options.failReadbackOnce = true;
+    const authorized = await c.send('bridge', { kind: 'authorize', token });
+    assert.equal(authorized.ok, false);
+    assert.equal(authorized.reason, 'STORAGE_NOT_DURABLE');
+    assert.equal(f.storage[STATE_KEY].lock.current.phase, 'dispatched');
+    const durable = clone(f.storage[STATE_KEY].attempts['fiction-A']);
+    const bound = f.storage[STATE_KEY].lastAttemptAt;
+    assert.deepEqual(durable, { outcome: 'unknown', at: f.now(), token, reason: 'AWAITING_EXPLICIT_SERVER_RESULT' });
+    assert.ok(bound > f.now());
+    assert.equal((await releaseLock(f, c, mode)).ok, true);
+    assert.equal(f.storage[STATE_KEY].lock, null);
+    assert.deepEqual(f.storage[STATE_KEY].attempts['fiction-A'], durable);
+    assert.equal(f.storage[STATE_KEY].lastAttemptAt, bound);
+    assert.equal((await f.client(1, 'explicit-readback-recheck', 'new-doc').begin()).reason, 'PREVIOUS_ATTEMPT_REQUIRES_MANUAL_REVIEW');
+    assert.equal(f.requests.length, 0);
+  });
+});
+
+test('release contract: dispatched/result/missing or corrupt phase without durable attempt still quarantines, including legacy scrub', async t => {
+  for (const mode of ['end', 'lost-owner']) for (const phase of ['dispatched', 'result', undefined, 'unexpected-future-phase', null]) await t.test(`${mode}/${String(phase)}`, async () => {
+    const { f, c } = await releaseFixture(phase);
+    const at = f.now();
+    assert.equal((await releaseLock(f, c, mode)).ok, true);
+    assert.deepEqual(f.storage[STATE_KEY].attempts['fiction-A'], { outcome: 'unknown', at, reason: mode === 'end' ? 'BATCH_STOPPED' : 'OWNER_DOCUMENT_LOST' });
+    assert.equal(f.storage[STATE_KEY].lastAttemptAt, 0);
+    assert.equal((await f.client(1, 'manual-other', 'manual-doc').begin()).reason, 'PREVIOUS_ATTEMPT_REQUIRES_MANUAL_REVIEW');
+    assert.equal(f.requests.length, 0);
+  });
+  await t.test('legacy scrub remains conservative even if its old phase says opening', async () => {
+    const { f } = await releaseFixture('opening');
+    delete f.storage[STATE_KEY].lock.segmentDone;
+    const scan = await f.client(1, 'new-reader', 'new-doc').send('scan');
+    assert.equal(scan.blocked, true);
+    assert.equal(f.storage[STATE_KEY].attempts['fiction-A'].reason, 'LEGACY_STATE_DISCARDED');
+    assert.equal(f.storage[STATE_KEY].lock, null);
+    assert.equal(f.requests.length, 0);
+  });
+});
+
+test('release contract: serialized end versus real intercepted authorize protects a granted attempt or rejects a late grant without dispatch', async t => {
+  for (const order of ['end-first', 'authorize-first']) await t.test(order, async () => {
+    const f = fixture(), tab = f.addTab(), c = f.client(); f.options.loseResult = true;
+    await c.begin(); const prepared = await c.setup();
+    let authorizationReply, endReply, unknownReply;
+    tab.win.postMessage = async data => {
+      let reply;
+      if (data.kind === 'authorize') {
+        const payload = { token: data.token, kind: data.kind };
+        const first = order === 'end-first' ? c.send('end') : c.send('bridge', payload);
+        const second = order === 'end-first' ? c.send('bridge', payload) : c.send('end');
+        const [a, b] = await Promise.all([first, second]);
+        authorizationReply = order === 'end-first' ? b : a;
+        endReply = order === 'end-first' ? a : b;
+        reply = authorizationReply;
+      } else {
+        reply = await c.send('bridge', { token: data.token, kind: data.kind, outcome: data.outcome, reason: data.reason });
+        unknownReply = reply;
+      }
+      tab.detail?.win.postMessage({ channel: 'everyspeak-approval:reply', token: data.token, requestId: data.requestId, ...reply });
+    };
+    assert.equal((await c.send('confirm')).ok, true);
+    await boundedFixtureWait(() => authorizationReply && endReply && (order === 'end-first' ? unknownReply : f.requests.length === 1), () => ({ authorizationReply, endReply, unknownReply, requests: f.requests.length, state: receiptDiagnostics(f) }));
+    assert.equal(endReply.ok, true);
+    assert.equal(f.storage[STATE_KEY].lock, null);
+    if (order === 'end-first') {
+      assert.equal(authorizationReply.ok, false);
+      assert.equal(authorizationReply.reason, 'LOCK_NOT_OWNED');
+      assert.equal(Object.hasOwn(f.storage[STATE_KEY].attempts, 'fiction-A'), false);
+      assert.equal(f.storage[STATE_KEY].lastAttemptAt, 0);
+      assert.equal(f.requests.length, 0);
+    } else {
+      assert.equal(authorizationReply.ok, true);
+      assert.equal(f.requests.length, 1);
+      const attempt = f.storage[STATE_KEY].attempts['fiction-A'];
+      assert.equal(attempt.outcome, 'unknown');
+      assert.equal(attempt.reason, 'AWAITING_EXPLICIT_SERVER_RESULT');
+      assert.equal(attempt.at, 100000);
+      assert.equal(attempt.token, prepared.token);
+      assert.equal(f.storage[STATE_KEY].lastAttemptAt, authorizationReply.dispatchBy);
+      assert.equal((await f.client(1, 'new-after-grant', 'new-doc').begin()).reason, 'PREVIOUS_ATTEMPT_REQUIRES_MANUAL_REVIEW');
+    }
+  });
+});
+
+test('detail discovery: a missing probe entry waits without partial bind, then fresh guarded complete probe binds uniquely', async () => {
+  const f = fixture(); f.addTab(); const c = f.client();
+  await c.begin(); await c.send('open');
+  let probes = 0;
+  f.options.probeTransport = results => ++probes === 1 ? [...results, { frameId: 999 }] : results;
+  const waiting = await c.send('findDetail');
+  assert.equal(waiting.ok, true); assert.equal(waiting.waiting, true);
+  assert.equal(waiting.stage, 'DETAIL_DISCOVERY');
+  assert.equal(f.storage[STATE_KEY].lock.current.phase, 'opening');
+  assert.equal(f.storage[STATE_KEY].lock.current.detailDocKey, undefined);
+  assert.equal(f.storage[STATE_KEY].lock.current.detailFrameId, undefined);
+  assert.equal((await c.send('prepare')).ok, false);
+  assert.equal(f.requests.length, 0);
+  assert.equal((await c.send('findDetail')).ready, true);
+  assert.equal(probes, 2);
+  assert.equal(f.storage[STATE_KEY].lock.current.phase, 'detail');
+  assert.equal(f.requests.length, 0);
+});
+
+test('detail discovery: every retry reruns Index guard and never treats changed queue/filter as transient probe loading', async t => {
+  for (const variant of ['filter', 'order']) await t.test(variant, async () => {
+    const f = fixture(), tab = f.addTab(), c = f.client();
+    await c.begin(); await c.send('open');
+    let probes = 0;
+    f.options.probeTransport = results => { probes++; return [...results, { frameId: 999 }]; };
+    assert.equal((await c.send('findDetail')).waiting, true);
+    if (variant === 'filter') tab.select.value = '0'; else tab.grid.map['tr.jqgrow'].reverse();
+    const failed = await c.send('findDetail');
+    assert.equal(failed.ok, false); assert.equal(probes, 1);
+    assert.equal(f.storage[STATE_KEY].lock.current.phase, 'opening');
+    assert.equal(f.requests.length, 0);
+  });
+});
+
+test('detail discovery: transient transport waits, foreign frame errors are ignored, explicit failures still hard-stop', async t => {
+  const cases = [
+    ['reject', () => { throw new Error('synthetic rejected injection'); }, 'waiting'],
+    ['no-entries', () => [], 'waiting'],
+    ['foreign-error', results => [...results, { frameId: 999, error: 'SYNTHETIC_ERROR' }], 'ready'],
+    ['foreign-error-with-envelope', results => [...results, { frameId: 999, error: 'SYNTHETIC_ERROR', result: { ok: true, value: null } }], 'ready'],
+    ['foreign-error-alone', () => [{ frameId: 999, error: 'SYNTHETIC_ERROR' }], 'waiting'],
+    ['index-frame-error', results => results.map(entry => entry.frameId === 11 ? { frameId: 11, error: 'SYNTHETIC_ERROR' } : entry), 'stop'],
+    ['ok-false', results => [...results, { frameId: 999, result: { ok: false, reason: 'INDEX_LOST' } }], 'stop'],
+    ['malformed', results => [...results, { frameId: 999, result: {} }], 'ready'],
+    ['null', results => [...results, { frameId: 999, result: null }], 'ready'],
+    ['missing-value', results => [...results, { frameId: 999, result: { ok: true } }], 'ready'],
+    ['index-frame-null', results => results.map(entry => entry.frameId === 11 ? { frameId: 11, result: null } : entry), 'stop'],
+    ['missing-before-failure', results => [...results, { frameId: 998 }, { frameId: 999, result: { ok: false, reason: 'INDEX_LOST' } }], 'stop']
+  ];
+  for (const [name, transform, expected] of cases) await t.test(name, async () => {
+    const f = fixture(); f.addTab(); const c = f.client();
+    await c.begin(); await c.send('open'); f.options.probeTransport = transform;
+    const reply = await c.send('findDetail');
+    assert.equal(f.storage[STATE_KEY].lock.current.phase, expected === 'ready' ? 'detail' : 'opening');
+    assert.equal(f.requests.length, 0);
+    if (expected === 'waiting') { assert.equal(reply.ok, true); assert.equal(reply.waiting, true); assert.equal(reply.stage, 'DETAIL_DISCOVERY'); }
+    if (expected === 'ready') { assert.equal(reply.ok, true); assert.equal(reply.ready, true); }
+    if (expected === 'stop') { assert.equal(reply.ok, false); assert.equal(reply.stage, 'PROBE'); assert.equal(reply.waiting, undefined); }
+  });
+});
+
+test('detail discovery: a third unreadable frame waits instead of aborting, then the loaded detail binds on retry', async () => {
+  const f = fixture(); f.addTab(); const c = f.client();
+  await c.begin(); await c.send('open');
+  const tab = f.tabs.get(1);
+  let probes = 0;
+  // Live shape: Hall top + Index answer null, the loading detail frame answers a
+  // null envelope, so no detail is readable yet. This must wait, never stop.
+  f.options.probeTransport = results => {
+    probes++;
+    const withoutDetail = results.filter(entry => entry.frameId !== 12);
+    return probes === 1 ? [...withoutDetail, { frameId: 12, result: null }] : results;
+  };
+  const waiting = await c.send('findDetail');
+  assert.equal(waiting.ok, true); assert.equal(waiting.waiting, true);
+  assert.equal(f.storage[STATE_KEY].lock.current.phase, 'opening');
+  assert.equal(f.requests.length, 0);
+  const ready = await c.send('findDetail');
+  assert.equal(ready.ready, true);
+  assert.equal(f.storage[STATE_KEY].lock.current.phase, 'detail');
+  assert.equal(f.storage[STATE_KEY].lock.current.detailFrameId, 12);
+  assert.equal(tab.detail.id, 'fiction-A');
+  assert.equal(f.requests.length, 0);
+});
+
+test('detail discovery: the bound detail frame failing to answer stays strict for every later read', async () => {
+  const f = fixture(); f.addTab(); const c = f.client();
+  await c.begin(); await c.send('open'); assert.equal((await c.send('findDetail')).ready, true);
+  f.options.probeTransport = results => results.map(entry => entry.frameId === 12 ? { frameId: 12, error: 'SYNTHETIC_ERROR' } : entry);
+  const failed = await c.send('prepare');
+  assert.equal(failed.ok, false); assert.equal(failed.stage, 'PROBE');
+  assert.equal(f.storage[STATE_KEY].lock.current.phase, 'detail');
+  assert.equal(f.requests.length, 0);
+});
+
+test('detail discovery: all other details consumers and bound loss remain strict, never rebind or dispatch', async t => {
+  for (const op of ['scan', 'state', 'prepare', 'findDetail']) await t.test(op, async () => {
+    const f = fixture(); f.addTab(); const c = f.client();
+    await c.begin(); await c.send('open'); await c.send('findDetail');
+    const bound = clone(f.storage[STATE_KEY].lock.current);
+    f.options.probeTransport = results => [...results, { frameId: 999 }];
+    assert.equal((await c.send(op)).ok, false);
+    assert.deepEqual(f.storage[STATE_KEY].lock.current, bound);
+    assert.equal(f.requests.length, 0);
+  });
+  await t.test('real target removed', async () => {
+    const f = fixture(), tab = f.addTab(), c = f.client();
+    await c.begin(); await c.send('open'); await c.send('findDetail'); tab.detail = null;
+    assert.equal((await c.send('state')).reason, 'DETAIL_DOCUMENT_LOST');
+    assert.equal(f.requests.length, 0);
+  });
+});
+
+test('detail discovery: persistent missing reply uses existing 20s/80 polls then stops with safe stage and no reopen/prepare', async () => {
+  const ui = contentFixture(); await ui.mounted(); ui.review.discoveryWaiting = true;
+  await ui.nodes.get('approval-scan').click(); await ui.nodes.get('approval-start').click();
+  assert.equal(ui.calls.filter(op => op === 'findDetail').length, 80);
+  assert.equal(ui.calls.filter(op => op === 'open').length, 1);
+  assert.equal(ui.calls.some(op => ['prepare', 'confirm', 'bridge'].includes(op)), false);
+  assert.equal(ui.nodes.get('approval-root').dataset.state, 'uncertain');
+  assert.match(ui.nodes.get('approval-status').textContent, /TIMEOUT_RESULT_UNKNOWN.*DETAIL_DISCOVERY/);
+  assert.match(ui.nodes.get('approval-status').textContent, /操作findDetail.*FRAME_LOST\/PROBE/);
+  assert.match(ui.nodes.get('approval-log').children.at(-1).textContent, /DETAIL_DISCOVERY/);
+  assert.equal(ui.calls.at(-1), 'end');
+});
+
+test('detail discovery: start catch preserves fixed PROBE stage and differentiates findDetail from state', async t => {
+  await t.test('findDetail', async () => {
+  const ui = contentFixture(); await ui.mounted();
+  ui.review.discoveryError = { reason: 'FRAME_LOST', stage: 'PROBE' };
+  await ui.nodes.get('approval-scan').click(); await ui.nodes.get('approval-start').click();
+  assert.match(ui.nodes.get('approval-status').textContent, /FRAME_LOST.*PROBE/);
+  assert.match(ui.nodes.get('approval-status').textContent, /操作findDetail/);
+  assert.match(ui.nodes.get('approval-log').children.at(-1).textContent, /FRAME_LOST.*PROBE/);
+  assert.equal(ui.calls.filter(op => op === 'findDetail').length, 1);
+  assert.equal(ui.calls.some(op => ['prepare', 'confirm', 'bridge'].includes(op)), false);
+  });
+  await t.test('state', async () => {
+    const ui = contentFixture(); await ui.mounted();
+    ui.review.failReadOp = 'state'; ui.review.failReadReason = 'FRAME_LOST'; ui.review.failReadStage = 'PROBE';
+    await ui.nodes.get('approval-scan').click(); await ui.nodes.get('approval-start').click();
+    assert.match(ui.nodes.get('approval-status').textContent, /FRAME_LOST.*PROBE.*操作state/);
+    assert.equal(ui.calls.some(op => ['prepare', 'confirm', 'bridge'].includes(op)), false);
+  });
 });

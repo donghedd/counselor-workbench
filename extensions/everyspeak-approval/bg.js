@@ -4,6 +4,9 @@ importScripts('pageop.js');
 const EA_KEY = 'everyspeakApproval.state.v1';
 const EA_INTERVAL = 3000;
 const EA_ORIGIN = 'https://me.swpu.edu.cn';
+// Fixed, non-secret build tag: lets the panel prove which background version
+// actually answered, so a stale unpacked extension cannot be mistaken for a fix.
+const BUILD = 'dsh-2026-12-06T20:16';
 let serial = Promise.resolve();
 const need = (condition, reason) => { if (!condition) throw new Error(reason); };
 // Chrome storage and cross-realm cloning may reorder object keys. Compare JSON
@@ -49,14 +52,69 @@ async function save(state) {
   await chrome.storage.local.set({ [EA_KEY]: state });
   need(same((await chrome.storage.local.get(EA_KEY))[EA_KEY], state), 'STORAGE_NOT_DURABLE');
 }
+const stageFor = op => ({ filter: 'FILTER', scan: 'SCAN', pageInfo: 'PAGE_INFO', probe: 'PROBE' }[op] || 'DETAIL');
+function stagedError(reason, stage) { const error = new Error(reason); error.stage = stage; return error; }
+function incompleteProbe() { const error = stagedError('FRAME_LOST', 'PROBE'); error.probeIncomplete = true; return error; }
+function unwrapMain(entry, stage) {
+  if (entry && Object.prototype.hasOwnProperty.call(entry, 'error')) throw stagedError('FRAME_LOST', stage);
+  const envelope = entry?.result;
+  if (envelope === undefined) { const error = stagedError('FRAME_LOST', stage); error.probeIncomplete = true; throw error; }
+  if (!envelope || typeof envelope.ok !== 'boolean') { const error = stagedError('FRAME_LOST', stage); error.probeUnreadable = true; throw error; }
+  if (!envelope.ok) throw stagedError(EA_MAIN_CODES.has(envelope.reason) ? envelope.reason : 'MAIN_OPERATION_FAILED', stage);
+  if (!Object.prototype.hasOwnProperty.call(envelope, 'value')) { const error = stagedError('FRAME_LOST', stage); error.probeUnreadable = true; throw error; }
+  return envelope.value;
+}
+const EA_MAIN_CODES = new Set(['HALL_CONTEXT_LOST', 'INDEX_LOST', 'GRID_MISSING', 'GRID_BUSY', 'AMBIGUOUS_ROW', 'ROW_ID_MISMATCH', 'DUPLICATE_ROW_ID', 'INDEX_CHANGED_DURING_HASH', 'INDEX_CHANGED', 'PAGE_OR_FILTER_CHANGED', 'PAGER_AMBIGUOUS', 'PAGER_STRUCTURE_CHANGED', 'PAGER_TOTAL_AMBIGUOUS', 'PAGER_NOT_LOADED', 'INVALID_PAGER', 'DETAIL_ID_MISMATCH', 'DETAIL_DOCUMENT_LOST', 'DETAIL_CONTROLS_MISSING', 'PASS_HANDLER_CHANGED', 'DETAIL_INPUT_CHANGED', 'CONFIRM_DIALOG_AMBIGUOUS', 'CONFIRM_BUTTON_AMBIGUOUS', 'FILTER_MISSING', 'FILTER_OPTION_AMBIGUOUS', 'FILTER_NOT_APPLIED', 'REFRESH_MISSING', 'ROW_LOST', 'ROW_BUTTON_LOST', 'ALREADY_ARMED', 'POST_HOOK_UNAVAILABLE', 'UNKNOWN_OPERATION', 'MAIN_OPERATION_FAILED']);
 async function exec(tabId, frameId, op, args = {}) {
-  const results = await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, world: 'MAIN', func: globalThis.EveryspeakPageOperation, args: [op, args] });
-  need(results.length === 1 && !results[0].error && results[0].result, 'FRAME_LOST');
-  return results[0].result;
+  const stage = stageFor(op);
+  let results;
+  try { results = await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, world: 'MAIN', func: globalThis.EveryspeakPageOperation, args: [op, args] }); }
+  catch (_) { throw stagedError('FRAME_LOST', stage); }
+  if (results.length !== 1) throw stagedError('FRAME_LOST', stage);
+  return unwrapMain(results[0], stage);
 }
 async function details(lock) {
-  const results = await chrome.scripting.executeScript({ target: { tabId: lock.tabId, allFrames: true }, world: 'MAIN', func: globalThis.EveryspeakPageOperation, args: ['probe', {}] });
-  return results.filter(entry => entry.result?.indexDocKey === lock.snapshot.docKey).map(entry => ({ frameId: entry.frameId, ...entry.result }));
+  // Counters only (never frame URLs, names or page text) so a stop can name the
+  // exact probe shape: how many frames answered, failed, or stayed silent.
+  const diag = { frames: 0, frameErrors: 0, missing: 0, unreadable: 0, readable: 0, details: 0 };
+  let results;
+  try { results = await chrome.scripting.executeScript({ target: { tabId: lock.tabId, allFrames: true }, world: 'MAIN', func: globalThis.EveryspeakPageOperation, args: ['probe', {}] }); }
+  catch (_) { const error = incompleteProbe(); error.probe = diag; throw error; }
+  if (!results.length) { const error = incompleteProbe(); error.probe = diag; throw error; }
+  diag.frames = results.length;
+  const complete = [];
+  let incomplete;
+  let foreignFrameError = false;
+  for (const entry of results) {
+    const owned = entry.frameId === lock.frameId || Boolean(lock.current && entry.frameId === lock.current.detailFrameId);
+    if (entry && Object.prototype.hasOwnProperty.call(entry, 'error')) {
+      diag.frameErrors++;
+      // A frame that refuses injection cannot answer with detail evidence. It is
+      // only fatal when it is the frozen Index frame or the already bound detail
+      // frame; every other frame (editor, sandboxed helper) must not abort the batch.
+      if (owned) { const error = stagedError('FRAME_LOST', 'PROBE'); error.probe = diag; throw error; }
+      foreignFrameError = true;
+      continue;
+    }
+    try { complete.push({ frameId: entry.frameId, value: unwrapMain(entry, 'PROBE') }); diag.readable++; }
+    catch (error) {
+      if (error.probeIncomplete === true) { diag.missing++; if (owned) { error.probe = diag; throw error; } incomplete = error; continue; }
+      // A null/malformed envelope from an unrelated frame carries no detail
+      // evidence: it must not abort discovery, but it also never lets us bind.
+      if (error.probeUnreadable === true) { diag.unreadable++; if (owned) { error.probe = diag; throw error; } foreignFrameError = true; continue; }
+      error.probe = diag;
+      throw error;
+    }
+  }
+  // Inspect every entry before classifying a missing reply as transient: an
+  // explicit failure elsewhere always wins. Never bind from partial results.
+  if (incomplete) { incomplete.probe = diag; throw incomplete; }
+  const found = complete.filter(entry => entry.value?.indexDocKey === lock.snapshot.docKey).map(entry => ({ frameId: entry.frameId, ...entry.value }));
+  diag.details = found.length;
+  // No detail answered while another frame errored: the detail may still be
+  // loading, so let the bounded discovery retry rather than bind anything else.
+  if (!found.length && foreignFrameError) { const error = incompleteProbe(); error.probe = diag; throw error; }
+  return found;
 }
 async function currentRowPresent(lock) {
   const results = await chrome.scripting.executeScript({
@@ -98,6 +156,24 @@ function owner(lock, sender, message) {
 function detailArgs(lock) {
   return { id: lock.current.id, detailDocKey: lock.current.detailDocKey, expected: expected(lock), token: lock.current.token };
 }
+function preserveAttemptOnRelease(state, reason) {
+  const current = state.lock.current;
+  if (!current) return;
+  if (Object.prototype.hasOwnProperty.call(state.attempts, current.id)) {
+    const existing = state.attempts[current.id];
+    // Keep original outcome/reason/at/token. Only an unfinished return proof
+    // becomes unknown; never downgrade a confirmed return or infer success.
+    if (existing?.outcome === 'success' && existing.returnState !== 'confirmed') existing.returnState = 'unknown';
+    return;
+  }
+  // Authorize runs on the same serial queue and durably writes its attempt
+  // before releasing any grant. After this lock is released a queued authorize
+  // fails owner(), so these explicitly pre-grant phases cannot dispatch later.
+  if (['opening', 'detail', 'prepared', 'confirming'].includes(current.phase)) return;
+  // Missing evidence after dispatch, an unknown phase, or corrupt phase must
+  // remain quarantined. Never use lastAttemptAt to erase historical attempts.
+  state.attempts[current.id] = { outcome: 'unknown', at: Date.now(), reason };
+}
 async function clearLostOwner(state) {
   if (!state.lock) return;
   let alive = false;
@@ -106,10 +182,7 @@ async function clearLostOwner(state) {
     alive = reply?.clientId === state.lock.clientId && reply?.running === true;
   } catch (_) { /* Closed/reloaded document cannot retain authority. */ }
   need(!alive, 'BATCH_LOCKED');
-  if (state.lock.current && !['success', 'failed'].includes(state.attempts[state.lock.current.id]?.outcome)) {
-    state.attempts[state.lock.current.id] = { outcome: 'unknown', at: Date.now(), reason: 'OWNER_DOCUMENT_LOST' };
-  }
-  if (state.lock.current && state.attempts[state.lock.current.id]?.outcome === 'success') state.attempts[state.lock.current.id].returnState = 'unknown';
+  preserveAttemptOnRelease(state, 'OWNER_DOCUMENT_LOST');
   state.lock = null;
   await save(state);
 }
@@ -160,10 +233,7 @@ async function handle(message, sender) {
   owner(state.lock, sender, message);
   const lock = state.lock;
   if (message.op === 'end') {
-    if (lock.current && !['success', 'failed'].includes(state.attempts[lock.current.id]?.outcome)) {
-      state.attempts[lock.current.id] = { outcome: 'unknown', at: Date.now(), reason: 'BATCH_STOPPED' };
-    }
-    if (lock.current && state.attempts[lock.current.id]?.outcome === 'success') state.attempts[lock.current.id].returnState = 'unknown';
+    preserveAttemptOnRelease(state, 'BATCH_STOPPED');
     state.lock = null;
     await save(state);
     return {};
@@ -219,7 +289,12 @@ async function handle(message, sender) {
   need(lock.current, 'NO_CURRENT_RECORD');
   if (message.op === 'findDetail') {
     await guard(lock);
-    const found = await details(lock);
+    let found;
+    try { found = await details(lock); }
+    catch (error) {
+      if (error.probeIncomplete === true && lock.current.phase === 'opening' && lock.current.detailDocKey === undefined && lock.current.detailFrameId === undefined) return { waiting: true, stage: 'DETAIL_DISCOVERY', lastReadError: 'FRAME_LOST', operation: 'findDetail' };
+      throw error;
+    }
     if (!found.length) return { waiting: true };
     need(found.length === 1 && found[0].id === lock.current.id, 'DETAIL_ID_MISMATCH');
     if (lock.current.detailDocKey) need(found[0].docKey === lock.current.detailDocKey && found[0].frameId === lock.current.detailFrameId, 'DETAIL_DOCUMENT_LOST');
@@ -311,6 +386,6 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (message?.type !== 'everyspeak-approval:command') return false;
   const work = serial.then(() => handle(message, sender));
   serial = work.catch(() => {});
-  work.then(value => respond({ ok: true, ...value }), error => respond({ ok: false, reason: String(error?.message || 'UNKNOWN_ERROR') }));
+  work.then(value => respond({ ok: true, build: BUILD, ...value }), error => respond({ ok: false, build: BUILD, reason: String(error?.message || 'UNKNOWN_ERROR'), ...(['FILTER', 'SCAN', 'PAGE_INFO', 'PROBE', 'DETAIL'].includes(error?.stage) ? { stage: error.stage } : {}), ...(error?.probe ? { probe: error.probe } : {}) }));
   return true;
 });

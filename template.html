@@ -242,6 +242,15 @@ th.sortable{cursor:pointer;user-select:none}th.sortable:hover{color:var(--blue)}
 .donut-legend div{font-size:13px;margin:4px 0}
 .dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:middle}
 .small{color:var(--sub);font-size:12px}
+/* 信息匹配：文件名展示框（仿原 file input 外形），生成后只清空内容、保留框 */
+.im-file-box{flex:1 1 320px;max-width:420px;min-width:0;display:block;min-height:36px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:#fbfcfe;font-size:13px;line-height:18px;color:var(--txt);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+/* 谈心谈话：今日待谈「操作」列的紧凑按钮（替代默认蓝色下划线链接） */
+.tp-act{display:inline-flex;align-items:center;justify-content:center;padding:4px 10px;border:1px solid var(--line);border-radius:7px;background:var(--card);font:inherit;font-size:12px;line-height:1.4;color:var(--txt);cursor:pointer;white-space:nowrap;text-decoration:none;transition:background .15s,border-color .15s,color .15s}
+.tp-act:hover{background:#f2f7fd;border-color:var(--green);color:var(--green)}
+.tp-act:active{background:#e8f1fb}
+.tp-act.primary{background:var(--green);border-color:var(--green);color:#fff;font-weight:600}
+.tp-act.primary:hover{opacity:.9;background:var(--green);border-color:var(--green);color:#fff}
+.tp-act+.tp-act{margin-left:6px}
 /* ---------- 环形图（多色 + 悬浮提示） ---------- */
 .grid2>.span2{grid-column:1/-1}
 .donut-svg{flex:0 0 auto;overflow:visible}
@@ -564,8 +573,9 @@ nav .tab.active + .subnav{display:flex}
 .l543-file{display:flex;align-items:center;gap:12px;padding:13px;border:1px dashed #cbd7ef;border-radius:9px;background:#f8faff;min-width:0}
 .l543-file>div{flex:1;min-width:0}
 #l543-file-name{display:block;font-size:13px;font-weight:600;overflow-wrap:anywhere}
-.l543-path{display:flex;gap:8px;align-items:stretch}
+.l543-path{display:flex;gap:8px;align-items:stretch;position:relative}
 .l543-path>input{width:100%;min-width:0;flex:1;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:12.5px;background:#fff;color:var(--txt)}
+.l543-path>input[readonly]{background:#f4f6fa;color:var(--sub);border-style:dashed;cursor:default;-webkit-user-select:text;user-select:text}
 .l543-path .btn{flex:none;white-space:nowrap}
 .l543-strict{display:inline-flex;align-items:center;gap:6px;flex:none;min-height:32px;padding:0 3px;font-size:12.5px;white-space:nowrap;cursor:pointer}
 .l543-strict input{width:15px;height:15px;margin:0;accent-color:var(--blue);cursor:inherit}
@@ -583,6 +593,11 @@ nav .tab.active + .subnav{display:flex}
 #gv-ledger543 .btn.primary{background:var(--blue);border-color:var(--blue);color:#fff}
 .l543-feedback{font-size:12px;line-height:1.8;color:var(--sub);margin:10px 0;overflow-wrap:anywhere;white-space:pre-line}
 .l543-feedback.error{color:var(--red)}
+.l543-feedback.success{display:flex;align-items:center;gap:8px;padding:9px 12px;border:1px solid #c5e6ce;border-left:3px solid var(--green);border-radius:8px;background:#f1faf3;color:#1d6b3a;font-weight:600;white-space:normal;animation:l543Pop .22s ease-out}
+.l543-feedback.success::before{content:"✓";flex:none;display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;border-radius:50%;background:var(--green);color:#fff;font-size:11px;font-weight:700}
+.l543-feedback[hidden]{display:none!important}
+.l543-copy-toast{position:absolute;top:calc(100% + 8px);right:0;left:auto;max-width:min(240px,100%);z-index:5;margin:0;box-shadow:0 6px 18px rgba(16,24,40,.12)}
+@keyframes l543Pop{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
 .l543-filters{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
 .l543-filter{display:inline-flex;align-items:center;gap:7px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:#fff;font:inherit;font-size:12px;color:var(--sub);cursor:pointer}
 .l543-filter.is-active{border-color:var(--blue);background:var(--blue-bg);color:var(--blue);font-weight:600}
@@ -773,25 +788,17 @@ nav .tab.active + .subnav{display:flex}
           <h2 class="sec">信息匹配</h2>
           <div class="panel" style="margin-bottom:14px">
             <div style="font-size:14px;font-weight:600;margin-bottom:8px">① 上传表格</div>
-            <p class="small" style="margin-bottom:12px;line-height:1.8">上传一个包含「学号」列的表格（.xlsx / .xlsm / .csv）。系统按学号从带班学生里匹配信息，<b>只在最前面补上缺失的姓名 / 专业 / 班级列</b>，原有列、原有顺序和原有内容一律不变。</p>
             <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-              <input id="im-file" type="file" accept=".xlsx,.xlsm,.csv" onchange="infoMatchPicked(this)" style="flex:1 1 320px;max-width:420px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:#fbfcfe;font:inherit;font-size:13px;color:var(--txt)">
+              <input id="im-file" type="file" accept=".xlsx,.xlsm,.csv" onchange="infoMatchPicked(this)" hidden>
+              <button class="btn" id="im-pick" onclick="pickFile('im-file')">选择文件</button>
+              <span id="im-file-name" class="im-file-box" title="已选择的文件（生成后自动清空）"></span>
+              <button class="btn" id="im-fields" onclick="infoMatchFields()">选择信息</button>
               <button class="btn primary" id="im-go" onclick="infoMatchGo()">生成并下载</button>
             </div>
             <div id="im-file-tip" class="small" style="color:#8a93a3;margin-top:8px">支持 .xlsx / .xlsm / .csv，最大 12 MB</div>
           </div>
-          <div class="panel" style="margin-bottom:14px">
-            <div style="font-size:14px;font-weight:600;margin-bottom:8px">② 规则说明</div>
-            <div class="small" style="line-height:1.9;color:#4a5568">
-              · 专业列填专业全称（软件工程 / 网络空间安全）；<br>
-              · 班级列填「专业全称 + 年级2位 + 班号2位」，如 软件工程2301、网络空间安全2302（即 软件工程23级1班）；<br>
-              · 学号不在带班范围内的行，补充的三列留空；<br>
-              · 是否包含全部同学按<b>学号集合</b>判断：重复出现、带班范围外的学号都不算；<br>
-              · 若有同学未出现，生成 Sheet2：姓名 / 学号 / 专业 / 班级，按 班级、学号 排序；全部出现时不生成 Sheet2。
-            </div>
-          </div>
           <div class="panel" id="im-result-panel" style="display:none">
-            <div style="font-size:14px;font-weight:600;margin-bottom:8px">③ 本次结果</div>
+            <div style="font-size:14px;font-weight:600;margin-bottom:8px">② 本次结果</div>
             <div id="im-result"></div>
           </div>
         </div>
@@ -812,11 +819,9 @@ nav .tab.active + .subnav{display:flex}
           </div>
           <div class="panel">
             <div class="l543-section"><span class="l543-step">01</span><h3>扩展插件</h3></div>
-            <label class="l543-label" for="l543ExtPath">扩展文件夹</label>
-            <div class="l543-path"><input id="l543ExtPath" type="text" value="__LEDGER543_EXT__" readonly><button class="btn" id="l543CopyPath" onclick="ledger543CopyPath()">复制路径</button><button class="btn" id="l543OpenExt" onclick="ledger543OpenExt()">打开扩展文件夹</button></div>
+            <label class="l543-label" for="l543ExtPath">扩展文件夹 <span class="l543-muted">（不可修改）</span></label>
+            <div class="l543-path"><input id="l543ExtPath" type="text" value="__LEDGER543_EXT__" readonly aria-readonly="true" title="扩展文件夹路径由程序固定，不可修改；请点「复制路径」"><button class="btn" id="l543CopyPath" onclick="ledger543CopyPath()">复制路径</button><button class="btn" id="l543OpenExt" onclick="ledger543OpenExt()">打开扩展文件夹</button><p id="l543-extension-feedback" class="l543-feedback l543-copy-toast" role="status" aria-live="polite" hidden></p></div>
             <ol class="l543-install"><li>在 Edge 打开 <code>edge://extensions/</code>。</li><li>打开“开发人员模式”。</li><li>点击“加载解压缩的扩展”，选择上面的目录。</li></ol>
-            <p class="l543-muted">安装步骤见上方；如需改动扩展，只需在扩展页点“重新加载”。</p>
-            <p id="l543-extension-feedback" class="l543-feedback" role="status" aria-live="polite" hidden></p>
           </div>
           <div class="panel">
             <div class="l543-section"><span class="l543-step">02</span><h3>下载模板</h3><button class="btn" id="l543Template" onclick="ledger543Template()">下载 .xlsx 模板</button></div>
@@ -846,8 +851,8 @@ nav .tab.active + .subnav{display:flex}
           <div class="l543-head"><div class="l543-eyebrow">数字学工 · 审批助手</div><h2>人人能讲三分钟</h2></div>
           <div class="panel">
             <div class="l543-section"><span class="l543-step">01</span><h3>插件链接</h3></div>
-            <label class="l543-label" for="esExtPath">扩展文件夹</label>
-            <div class="l543-path"><input id="esExtPath" type="text" value="__EVERYSPEAK_EXT__" readonly><button class="btn" onclick="everyspeakCopyPath()">复制路径</button><button class="btn" onclick="everyspeakOpenExt()">打开扩展文件夹</button></div>
+            <label class="l543-label" for="esExtPath">扩展文件夹 <span class="l543-muted">（不可修改）</span></label>
+            <div class="l543-path"><input id="esExtPath" type="text" value="__EVERYSPEAK_EXT__" readonly aria-readonly="true" title="扩展文件夹路径由程序固定，不可修改；请点「复制路径」"><button class="btn" onclick="everyspeakCopyPath()">复制路径</button><button class="btn" onclick="everyspeakOpenExt()">打开扩展文件夹</button><p id="es-ext-feedback" class="l543-feedback l543-copy-toast" role="status" aria-live="polite" hidden></p></div>
             <ol class="l543-install">
               <li>在 Edge 打开 <code>edge://extensions/</code>。</li>
               <li>打开「开发人员模式」。</li>
@@ -855,19 +860,16 @@ nav .tab.active + .subnav{display:flex}
               <li>出现「人人能讲3分钟 · 审批助手」卡片即安装成功；插件更新后在卡片点「重新加载」，再刷新学校页面。</li>
             </ol>
             <p class="l543-muted">插件随安装包放在 <code>extensions/everyspeak-approval</code>，但浏览器扩展不会自动装进 Edge，需按上面步骤手动加载一次。完整说明见随包的「人人能讲3分钟审批插件.md」。</p>
-            <p id="es-ext-feedback" class="l543-feedback" role="status" aria-live="polite" hidden></p>
           </div>
           <div class="panel">
             <div class="l543-section"><span class="l543-step">02</span><h3>使用教程</h3></div>
             <ol class="l543-install">
               <li>登录数字学工平台，从办事大厅进入「人人能讲3分钟 → 申请审核」。</li>
-              <li>在右上角审批面板点「重新检测」。插件会把学校筛选切至「待辅导员审核」并读取待审队列；若原本没有待审核项会直接显示「已完成」，无需启动。</li>
+              <li>在右上角审批面板点「重新检测」。插件会把学校筛选切至「待辅导员审核」并读取待审队列。</li>
               <li>核对数量和材料，再点「启动批量审核」，阅读并确认启动提示。整批审核后待审清空，显示「已完成」。</li>
-              <li>插件按待审顺序逐条打开审批详情、勾选真实性声明、填写审批意见「通过」、点击学校的「通过」和确认。只有收到学校对应申请 <code>isok=true</code> 的明确回执并回到更新后的列表，才会开始下一条；批准后该申请退出待审筛选，后续记录补位，直到待审列表清空。</li>
-              <li>每次审批请求至少间隔 3 秒；「停止」会在当前条结果处理完之后生效。页面变化、学校失败、结果不明、断线或无法验证的弹层均停止，不会自动重试该申请。</li>
+              <li>插件开始自动审批，直到待审列表清空。</li>
             </ol>
           </div>
-          <p class="l543-muted" style="margin-top:4px">本页只提供插件链接与使用教程，审批操作全部在 Edge 扩展面板中完成。</p>
         </div>
 
         <!-- 学业 -->
@@ -1960,10 +1962,10 @@ function renderTalk(){
     if(!out.length)return '<span class="tag tg">正常</span>';
     return out.join('<div style="height:4px"></div>')+(w&&w.level?'<div style="font-size:11px;color:var(--muted);margin-top:3px;max-width:220px">'+esc(w.level)+'</div>':'')};
   const dayCard='<div class="panel" style="margin-top:12px"><b>'+(rd.status==="active"?"今日待谈（"+esc(TP.today)+"）":"待谈任务")+'</b>'+
-    (sorted.length?'<table style="margin-top:10px"><tr><th>班级</th><th>姓名</th><th>学号</th><th>去向</th><th>学业</th><th style="width:110px">操作</th></tr>'+
+    (sorted.length?'<table style="margin-top:10px"><tr><th>班级</th><th>姓名</th><th>学号</th><th>去向</th><th>学业</th><th style="width:128px;text-align:center">操作</th></tr>'+
       sorted.map(x=>{const s=tpStu(x.sid),p=ASTU[x.sid];
         return '<tr style="cursor:pointer" onclick="stuDetail(\''+x.sid+'\')"><td>'+esc(x.cls||s["班级"]||"")+'</td><td><b>'+esc(x.name||s["姓名"]||"")+'</b></td><td>'+esc(x.sid)+'</td><td>'+tag(s["毕业去向"])+'</td><td>'+acadCell(p,s["GPA"])+'</td>'+
-          '<td onclick="event.stopPropagation()"><a href="javascript:void(0)" onclick="talkDoneModal(\''+x.sid+'\',\''+x.date+'\')">谈话</a> <a href="javascript:void(0)" onclick="talkSwapModal(\''+x.sid+'\',\''+x.date+'\')">更换</a></td></tr>';
+          '<td onclick="event.stopPropagation()" style="text-align:center"><button type="button" class="tp-act primary" onclick="talkDoneModal(\''+x.sid+'\',\''+x.date+'\')">谈话</button><button type="button" class="tp-act" onclick="talkSwapModal(\''+x.sid+'\',\''+x.date+'\')">更换</button></td></tr>';
       }).join("")+'</table>'
       :(rd.status==="active"?'<div class="empty" style="margin-top:8px">今天没有待谈任务，全部班级都已抽完或已谈完</div>'
         :'<div style="text-align:center;margin-top:10px"><button class="btn primary" onclick="talkStartModal()">开启下一轮谈话</button></div>'))+
@@ -2106,19 +2108,59 @@ async function talkBatchGo(){
   }catch(e){showToast(e.message||"操作失败",true)}
 }
 /* ---------- 信息匹配（独立界面） ---------- */
-let IM_LAST=null;
+const IM_DEFAULT_FIELDS=["姓名","专业","班级"];
+let IM_FIELDS=IM_DEFAULT_FIELDS.slice(), IM_LAST=null;
+/* 可选列 = 学生主表真实列（去掉匹配键「学号」）；谈心谈话表列不在其中 */
+function imFieldCols(){
+  let cols=(S[0]?Object.keys(S[0]):[]).filter(k=>k&&k.charAt(0)!=="_"&&k!=="__row"&&k!=="学号"&&XLS_SKIP_COLS.indexOf(k)<0);
+  if(!cols.length)cols=[].concat.apply([],EXCEL_GROUPS.filter(g=>!g.sheet).map(g=>g.f)).filter(k=>k!=="学号");
+  return cols;
+}
+function imFieldsHtml(){
+  const cols=imFieldCols(),used={};
+  const groups=EXCEL_GROUPS.filter(g=>!g.sheet).map(g=>{
+    const keep=[];
+    (g.f||[]).forEach(f=>{if(cols.indexOf(f)>=0&&f!=="学号"&&!used[f]){used[f]=1;keep.push(f)}});
+    return {t:g.t,keep:keep};
+  }).filter(g=>g.keep.length);
+  const rest=cols.filter(c=>!used[c]);
+  if(rest.length)groups.push({t:"其他（原有字段）",keep:rest});
+  const boxes=list=>list.map(f=>'<label><input type="checkbox" class="im-f" value="'+esc(f)+'"'+(IM_FIELDS.indexOf(f)>=0?' checked':'')+'>'+esc(f)+'</label>').join("");
+  return '<div class="xls-sec"><b>选择要补充的信息列</b><span class="sp">'+
+    '<button class="btn" onclick="imSetAll(true)">全选</button>'+
+    '<button class="btn" onclick="imSetDefault()">默认</button>'+
+    '<button class="btn" onclick="imSetAll(false)">清空</button></span></div>'+
+    '<div class="xls-grid">'+groups.map((g,i)=>'<div class="xls-g'+(i===0?' wide':'')+'"><div class="gt">'+esc(g.t)+'</div>'+
+      (i===0?'<div class="xls-fields">'+boxes(g.keep)+'</div>':boxes(g.keep))+'</div>').join("")+'</div>';
+}
+function imSetAll(on){$$("#mbody .im-f").forEach(c=>{c.checked=on})}
+function imSetDefault(){$$("#mbody .im-f").forEach(c=>{c.checked=IM_DEFAULT_FIELDS.indexOf(c.value)>=0})}
+function infoMatchFields(){
+  $("#mbody").innerHTML='<span class="close" onclick="closeModal()">✕</span><h3>选择信息</h3>'+
+    '<p class="small" style="margin-bottom:8px;color:var(--sub)">勾选的列会补在表格最前面；原表已有的列不会重复添加。默认：姓名 / 专业 / 班级。</p>'+
+    imFieldsHtml()+
+    '<div class="acts"><button class="btn" onclick="closeModal()">取消</button><button class="btn primary" onclick="imFieldsSave()">确定</button></div>';
+  $("#mmask").style.display="block";
+}
+function imFieldsSave(){
+  IM_FIELDS=Array.from($$("#mbody .im-f")).filter(c=>c.checked).map(c=>c.value);
+  const b=$("#im-fields");if(b)b.textContent="选择信息（"+IM_FIELDS.length+"）";
+  closeModal();
+}
 function infoMatchRender(){
   const p=$("#im-result-panel");if(!p)return;
   if(!IM_LAST){p.style.display="none";return}
   const s=IM_LAST.stats||{},list=IM_LAST.missingList||[],add=s.added||[];
+  /* 「人」按学号去重；旧版服务未返回 Persons 字段时退回行数，避免显示 undefined */
+  const rowPerson=(n,p)=>String(n||0)+"行/"+String(p==null?(n||0):(p||0))+"人";
   const items=[
     ["生成文件",IM_LAST.filename||"—"],
     ["补充的列",add.length?add.join("、"):"无（原表已齐全）"],
     ["表格行数",(s.rows||0)+" 行"],
-    ["匹配到带班同学",(s.matched||0)+" 行"],
-    ["带班范围外",(s.outOfScope||0)+" 行（补充列留空）"],
-    ["重复学号",(s.duplicate||0)+" 行"],
-    ["未出现同学",(s.missing||0)+" 人"+(s.missing?"（已写入 Sheet2）":"（不生成 Sheet2）")]
+    ["匹配到带班同学",rowPerson(s.matched,s.matchedPersons)],
+    ["带班范围外",rowPerson(s.outOfScope,s.outOfScopePersons)],
+    ["重复学号",rowPerson(s.duplicateRows==null?s.duplicate:s.duplicateRows,s.duplicatePersons)],
+    ["未出现同学",rowPerson(s.missingRows==null?s.missing:s.missingRows,s.missing)]
   ];
   let h='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin-bottom:12px">'+
     items.map(x=>'<div style="background:#f8faff;border-radius:9px;padding:9px 12px"><div class="small" style="color:var(--sub)">'+esc(x[0])+'</div><b style="font-size:13px">'+esc(String(x[1]))+'</b></div>').join("")+'</div>';
@@ -2136,7 +2178,8 @@ function infoMatchRender(){
   p.style.display="";
 }
 function infoMatchPicked(el){
-  const f=el&&el.files[0],tip=$("#im-file-tip");
+  const f=el&&el.files[0],tip=$("#im-file-tip"),nm=$("#im-file-name");
+  if(nm)nm.textContent=f?f.name:"";
   if(tip)tip.textContent=f?("已选择："+f.name+"（"+(f.size/1024).toFixed(1)+" KB）"):"支持 .xlsx / .xlsm / .csv，最大 12 MB";
 }
 function imB64ToBlob(b64){
@@ -2149,18 +2192,23 @@ async function infoMatchGo(){
   const f=fEl&&fEl.files[0];
   if(!f){showToast("请先选择表格文件",true);return}
   const old=btn.textContent;btn.disabled=true;btn.textContent="生成中…";
+  const sv=beginSave(infoMatchDefaultName(f.name));
   try{
     const b64=await blobToBase64(f);
     const r=await fetch("/api/infomatch",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({name:f.name,data:b64})});
+      body:JSON.stringify({name:f.name,data:b64,fields:IM_FIELDS})});
     if(r.status===404)throw new Error("当前运行的是旧版服务，请关闭黑色命令行窗口后重新打开工作台");
     const j=await r.json();
     if(!j.ok)throw new Error(j.error||"生成失败");
-    const res=await saveBlobFile(imB64ToBlob(j.data),j.filename);
-    if(!res.ok){showToast(res.msg||"保存失败",true);return}
+    const res=await saveBlobFile(imB64ToBlob(j.data),j.filename,sv);
+    if(!res.ok){saveFailToast(res);return}
     IM_LAST=j;infoMatchRender();
+    /* 成功生成后，选择文件右侧不再显示已选文件 */
+    try{fEl.value=""}catch(e){}
+    const nm=$("#im-file-name");if(nm)nm.textContent="";
+    const tip=$("#im-file-tip");if(tip)tip.textContent="支持 .xlsx / .xlsm / .csv，最大 12 MB";
     const s=j.stats||{};
-    showToast("已生成 "+res.name+"｜补列 "+(s.added||[]).length+" 列｜匹配 "+s.matched+" 行"+
+    showToast("已生成 "+res.name+(res.msg?"（"+res.msg+"）":"")+"｜补列 "+(s.added||[]).length+" 列｜匹配 "+s.matched+" 行"+
       (s.missing?"｜Sheet2 缺 "+s.missing+" 人":"｜全部同学都已出现"));
     const p=$("#im-result-panel");if(p)p.scrollIntoView({behavior:"smooth",block:"nearest"});
   }catch(e){showToast(e.message||"生成失败",true)}
@@ -2253,7 +2301,18 @@ function ledger543Text(v){
   return String(v);
 }
 function ledger543Rows(v){return Array.isArray(v)?v.filter(r=>r&&typeof r==="object"):[]}
-function ledger543Notice(text,error,area="preview"){L543.notices[area]={text:text||"",error:!!error};ledger543Render()}
+let _l543CopyTimer=null;
+function ledger543Notice(text,error,area="preview",tone=""){
+  L543.notices[area]={text:text||"",error:!!error,tone:tone};
+  ledger543Render();
+  if(tone==="success"){
+    clearTimeout(_l543CopyTimer);
+    _l543CopyTimer=setTimeout(()=>{
+      const n=L543.notices[area];
+      if(n&&n.tone==="success"&&n.text==="复制成功"){delete L543.notices[area];ledger543Render()}
+    },3000);
+  }
+}
 function ledger543Filter(filter){
   if(!EDIT||!L543.preview||!["all","ready","error"].includes(filter))return;
   L543.filter=filter;ledger543Render();
@@ -2272,7 +2331,9 @@ function ledger543Render(){
   $("#l543Preview").textContent=L543.busy==="preview"?"正在预检…":"预检";
   ["extension","template","preview"].forEach(area=>{
     const el=$("#l543-"+area+"-feedback"),notice=L543.notices[area]||{};
-    el.hidden=!notice.text;el.textContent=notice.text||"";el.classList.toggle("error",!!notice.error);
+    el.hidden=!notice.text;el.textContent=notice.text||"";
+    el.classList.toggle("error",!!notice.error);
+    el.classList.toggle("success",!!notice.text&&notice.tone==="success"&&!notice.error);
   });
   const ready=rows.filter(r=>r.status==="ready").length,errors=ledger543List(p&&p.errors);
   const counts={all:rows.length,ready:ready,error:rows.length-ready};
@@ -2337,11 +2398,16 @@ async function ledger543ChooseDir(){
 async function ledger543Template(){
   if(!EDIT)return;
   const kind=L543.kind,btn=$("#l543Template");btn.disabled=true;btn.textContent="正在下载…";
+  const sv=beginSave("543台账-"+L543_TYPES[kind].name+".xlsx");
   try{
     const r=await fetch("/api/ledger543/template?type="+encodeURIComponent(kind),{cache:"no-store"});
     if(!r.ok||/json|text\/html/i.test(r.headers.get("Content-Type")||""))throw new Error("模板下载失败，请确认本地服务已启动");
-    const result=await saveBlobFile(await r.blob(),"543台账-"+L543_TYPES[kind].name+".xlsx");
-    if(kind===L543.kind)ledger543Notice(result.ok?"已下载："+result.name+(result.dir?"，已存到 "+result.dir:""):result.msg||"模板保存失败",!result.ok,"template");
+    const result=await saveBlobFile(await r.blob(),"543台账-"+L543_TYPES[kind].name+".xlsx",sv);
+    if(kind===L543.kind){
+      if(result.cancelled)ledger543Notice("已取消保存",false,"template");
+      else if(!result.ok)ledger543Notice(result.msg||"模板保存失败",true,"template");
+      else ledger543Notice("已下载："+result.name+(result.dir?"，已存到 "+result.dir:(result.picked?"，已保存到所选位置":""))+(result.msg?"（"+result.msg+"）":""),false,"template");
+    }
   }catch(e){if(kind===L543.kind)ledger543Notice(e.message||"模板下载失败",true,"template")}
   finally{btn.disabled=false;btn.textContent="下载 .xlsx 模板"}
 }
@@ -2367,8 +2433,13 @@ async function ledger543CopyPath(){
   try{
     if(!(navigator.clipboard&&navigator.clipboard.writeText))throw new Error("clipboard unavailable");
     await navigator.clipboard.writeText(input.value);
-    delete L543.notices.extension;ledger543Render();
-  }catch(e){input.focus();input.select();ledger543Notice("未能自动复制，已选中扩展路径，请按 Ctrl+C 复制。",false,"extension")}
+    ledger543Notice("复制成功",false,"extension","success");
+  }catch(e){
+    input.focus();input.select();
+    let copied=false;
+    try{copied=!!(document.execCommand&&document.execCommand("copy"))}catch(_){}
+    ledger543Notice(copied?"复制成功":"未能自动复制，已选中扩展路径，请按 Ctrl+C 复制。",false,"extension",copied?"success":"");
+  }
 }
 async function ledger543OpenExt(){
   if(!EDIT)return;
@@ -2382,10 +2453,19 @@ async function ledger543OpenExt(){
 }
 
 /* ---------- 人人能讲三分钟：只负责插件路径的复制/打开，不发任何审批请求 ---------- */
-function esNotice(msg,error){
+let _esCopyTimer=null;
+function esNotice(msg,error,tone=""){
   const el=$("#es-ext-feedback");
   if(!el)return;
-  el.hidden=false;el.textContent=msg;el.style.color=error?"#c0392b":"var(--sub)";
+  el.hidden=false;el.textContent=msg;el.style.color="";
+  el.classList.toggle("error",!!error);
+  el.classList.toggle("success",tone==="success"&&!error);
+  if(tone==="success"){
+    clearTimeout(_esCopyTimer);
+    _esCopyTimer=setTimeout(()=>{
+      if(el.textContent==="复制成功"){el.hidden=true;el.textContent="";el.classList.remove("success","error")}
+    },3000);
+  }
 }
 async function everyspeakCopyPath(){
   if(!EDIT)return;
@@ -2393,8 +2473,13 @@ async function everyspeakCopyPath(){
   try{
     if(!(navigator.clipboard&&navigator.clipboard.writeText))throw new Error("clipboard unavailable");
     await navigator.clipboard.writeText(input.value);
-    esNotice("已复制扩展路径。",false);
-  }catch(e){input.focus();input.select();esNotice("未能自动复制，已选中路径，请按 Ctrl+C 复制。",false)}
+    esNotice("复制成功",false,"success");
+  }catch(e){
+    input.focus();input.select();
+    let copied=false;
+    try{copied=!!(document.execCommand&&document.execCommand("copy"))}catch(_){}
+    esNotice(copied?"复制成功":"未能自动复制，已选中路径，请按 Ctrl+C 复制。",false,copied?"success":"");
+  }
 }
 async function everyspeakOpenExt(){
   if(!EDIT)return;
@@ -3311,7 +3396,8 @@ async function exportMaskedCSV(){
   const cols=["学号","姓名","班级","毕业去向","外住_审批状态","风险标签"];
   const rows=S.map(x=>[maskSid(x["学号"]),maskName(x["姓名"]),x["班级"],x["毕业去向"],x["外住_审批状态"],x["风险标签"]]);
   const csv="\uFEFF"+[cols.join(",")].concat(rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(","))).join("\n");
-  const res=await saveBlobFile(new Blob([csv],{type:"text/csv"}),"学生主表_脱敏版.csv");
+  const sv=beginSave("学生主表_脱敏版.csv");
+  const res=await saveBlobFile(new Blob([csv],{type:"text/csv"}),"学生主表_脱敏版.csv",sv);
   saveToast("已导出 ",res);
 }
 
@@ -3415,9 +3501,43 @@ function expModal(){
   $("#mmask").style.display="block";$("#mbody").scrollTop=0;
 }
 
-/* ---------- 文件保存：应用窗口里 WebView2 默认拦截浏览器下载，改由本地服务落盘 ---------- */
+/* ---------- 文件保存：所有下载都先让用户选择保存地址 ----------
+   优先用页面自身的「另存为」(showSaveFilePicker)，它不依赖 exe 版本；
+   页面不支持时由新版本地服务弹原生「另存为」；
+   旧版 exe 只能退回默认下载文件夹，此时会明确提示，不再无声无息。 */
 function nativeSaveReady(){
   return !!(window.pywebview&&window.pywebview.api&&window.pywebview.api.save_bytes);
+}
+/* 新版 launcher.py 暴露 save_as_capable；旧 exe 没有这个方法 */
+function nativeSaveAsReady(){
+  return nativeSaveReady()&&typeof window.pywebview.api.save_as_capable==="function";
+}
+function savePickerSupported(){
+  return typeof window.showSaveFilePicker==="function";
+}
+/* 默认文件名与本地服务保持一致。另存为必须在点击时预约，名字要先算好，
+   不能等异步生成完再取，所以这里复刻 server.py / info_match.py 的命名规则。 */
+function saveStamp(){
+  const d=new Date(),p=n=>String(n).padStart(2,"0");
+  return ""+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+"_"+p(d.getHours())+p(d.getMinutes());
+}
+function infoMatchDefaultName(fname){
+  const base=String(fname||"表格").split(/[\\\/]/).pop()||"表格";
+  let stem=base.replace(/\.[^.]*$/,"");
+  stem=stem.replace(/[\\\/:*?"<>|]/g,"_").trim().slice(0,40)||"表格";
+  return "信息匹配_"+stem+"_"+saveStamp()+".xlsx";
+}
+function exportDefaultName(blank,masked){
+  return "学生信息填报表_"+(blank?"空白模板_":(masked?"脱敏_":""))+saveStamp()+".xlsx";
+}
+/* 必须在按钮点击的同步阶段预约：浏览器要求用户手势，等文件生成完再调用可能已失效。
+   取消时 Promise 会 reject，统一在 saveBlobFile 里处理。 */
+function beginSave(name){
+  if(!savePickerSupported())return null;
+  let p;
+  try{p=window.showSaveFilePicker({suggestedName:name||"导出文件"})}catch(e){return null}
+  p.catch(()=>{});          /* 防止生成中途异常时出现未处理的 Promise 拒绝 */
+  return p;
 }
 function blobToBase64(blob){
   return new Promise((res,rej)=>{
@@ -3427,24 +3547,57 @@ function blobToBase64(blob){
     r.readAsDataURL(blob);
   });
 }
-async function saveBlobFile(blob,name){
+async function saveBlobFile(blob,name,picker){
+  /* ① 页面自身的「另存为」：浏览器、Edge 窗口和多数 WebView2 都支持，不需要重打包 exe */
+  if(!picker&&savePickerSupported()){
+    try{picker=window.showSaveFilePicker({suggestedName:name||"导出文件"});picker.catch(()=>{})}catch(e){picker=null}
+  }
+  if(picker){
+    let h=null;
+    try{h=await picker}
+    catch(e){
+      if(e&&e.name==="AbortError")return {ok:false,cancelled:true};
+      /* 权限 / 安全上下文不允许：继续交本地服务处理，别把文件弄丢 */
+    }
+    if(h){
+      try{
+        const w=await h.createWritable();
+        await w.write(blob);
+        await w.close();
+        return {ok:true,name:h.name||name,dir:"",picked:true};
+      }catch(e){/* 页面写入失败，继续交本地服务处理 */}
+    }
+  }
+  /* ② 新版本地服务：原生「另存为」 */
   if(nativeSaveReady()){
     try{
       const b64=await blobToBase64(blob);
       const r=await window.pywebview.api.save_bytes(name,b64);
-      if(r&&r.ok)return {ok:true,name:r.name,dir:r.dir,path:r.path};
+      if(r&&r.ok){
+        if(nativeSaveAsReady())return {ok:true,name:r.name,dir:r.dir,path:r.path,picked:true};
+        return {ok:true,name:r.name,dir:r.dir,path:r.path,picked:false,
+          msg:"当前程序是旧版本，已存到默认下载文件夹；重新打包或发布后才能选择保存位置"};
+      }
+      if(r&&r.cancelled)return {ok:false,cancelled:true};
       if(r&&r.msg)return {ok:false,msg:r.msg};
-    }catch(e){/* 退回浏览器下载 */}
+    }catch(e){/* 继续兜底 */}
   }
+  /* ③ 兜底：按浏览器默认方式下载 */
   const url=URL.createObjectURL(blob);
   const a=document.createElement("a");a.href=url;a.download=name;
   document.body.appendChild(a);a.click();a.remove();
   setTimeout(()=>{try{URL.revokeObjectURL(url)}catch(e){}},4000);
-  return {ok:true,name:name,dir:""};
+  return {ok:true,name:name,dir:"",picked:false,
+    msg:"当前环境无法选择保存位置，已按浏览器默认方式下载；可在浏览器设置中开启「下载前询问每个文件的保存位置」"};
+}
+function saveFailToast(res){
+  if(res&&res.cancelled){showToast("已取消保存");return}
+  showToast((res&&res.msg)||"保存失败",true);
 }
 function saveToast(prefix,res){
-  if(!res.ok){showToast(res.msg||"保存失败",true);return}
-  showToast(prefix+res.name+(res.dir?"，已存到 "+res.dir:""));
+  if(res.cancelled){showToast("已取消保存");return}
+  if(!res.ok){saveFailToast(res);return}
+  showToast(prefix+res.name+(res.dir?"，已存到 "+res.dir:(res.picked?"，已保存到所选位置":""))+(res.msg?"（"+res.msg+"）":""));
 }
 
 async function downloadXlsx(btn,blank){
@@ -3459,6 +3612,7 @@ async function downloadXlsx(btn,blank){
     if(scope==="filtered")payload.sids=filteredRows().map(x=>x["学号"]);
   }
   const old=btn.textContent;btn.disabled=true;btn.textContent="生成中…";
+  const sv=beginSave(exportDefaultName(blank,!!payload.masked));
   try{
     const r=await fetch("/api/excel/export",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
     if(!r.ok){let msg="生成失败";try{msg=(await r.json()).error||msg}catch(e){}
@@ -3468,8 +3622,8 @@ async function downloadXlsx(btn,blank){
     let fn="学生信息填报表.xlsx";
     const cd=r.headers.get("Content-Disposition")||"",m=/filename\*=UTF-8''([^;]+)/.exec(cd);
     if(m)fn=decodeURIComponent(m[1]);
-    const res=await saveBlobFile(blob,fn);
-    if(!res.ok){showToast(res.msg||"保存失败",true);return}
+    const res=await saveBlobFile(blob,fn,sv);
+    if(!res.ok){saveFailToast(res);return}
     saveToast((blank?"已下载空白模板 ":"已导出 ")+"（"+fields.length+" 列）· ",res);
   }catch(err){showToast("生成失败（未连接本地服务？请用编辑模式打开）",true)}
   finally{btn.disabled=false;btn.textContent=old}

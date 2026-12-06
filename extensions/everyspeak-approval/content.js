@@ -6,15 +6,24 @@
   let host, root, snapshot, pageInfo, runId, startingRunId, currentId, token;
   let running = false, stopRequested = false, busy = false, disconnected = false, uncertain = false;
   let lastStopReason = null;
+  let lastBuild = null;
   const STOP_CODES = new Set(['TIMEOUT_RESULT_UNKNOWN', 'BACKGROUND_LOST', 'DOCUMENT_DISCONNECTED', 'BATCH_LOCKED', 'FRAME_LOST', 'LIST_NOT_SETTLED', 'PAGE_OR_FILTER_CHANGED', 'START_FROM_FILTERED_FIRST_PAGE', 'QUEUE_CHANGED', 'QUEUE_NOT_READY', 'INDEX_CHANGED', 'INDEX_CHANGED_DURING_HASH', 'INDEX_LOST', 'INDEX_CONTEXT_LOST', 'HALL_CONTEXT_LOST', 'GRID_BUSY', 'PAGER_NOT_LOADED', 'PAGER_AMBIGUOUS', 'PAGER_STRUCTURE_CHANGED', 'PAGER_TOTAL_AMBIGUOUS', 'INVALID_PAGER', 'DETAIL_ALREADY_OPEN', 'DETAIL_LOST', 'DETAIL_DOCUMENT_LOST', 'DETAIL_ID_MISMATCH', 'DETAIL_CONTROLS_MISSING', 'DETAIL_INPUT_CHANGED', 'CONFIRM_DIALOG_AMBIGUOUS', 'CONFIRM_BUTTON_AMBIGUOUS', 'POST_HOOK_UNAVAILABLE', 'PASS_HANDLER_CHANGED', 'ALREADY_ARMED', 'LIST_REORDERED_OR_QUEUE_CHANGED', 'COMPLETED_OR_ORIGINAL_ID_REAPPEARED', 'PREVIOUS_ATTEMPT_REQUIRES_MANUAL_REVIEW', 'PREVIOUS_ATTEMPT_REAPPEARED', 'INVALID_REFRESH_ROWS', 'EMPTY_LIST_WITH_MULTIPLE_PAGES', 'STORAGE_CORRUPT', 'STORAGE_NOT_DURABLE', 'STORAGE_TOO_SLOW', 'UNSAFE_STORAGE_SNAPSHOT', 'RATE_LIMIT', 'LOCK_NOT_OWNED', 'SERVER_FAILED_MANUAL_REVIEW_REQUIRED', 'SERVER_UNKNOWN_MANUAL_REVIEW_REQUIRED']);
   const stopCode = error => STOP_CODES.has(error?.message) ? error.message : null;
+  for (const code of ['FILTER_MISSING', 'FILTER_OPTION_AMBIGUOUS', 'FILTER_NOT_APPLIED', 'REFRESH_MISSING', 'GRID_MISSING', 'AMBIGUOUS_ROW', 'ROW_ID_MISMATCH', 'DUPLICATE_ROW_ID', 'MAIN_OPERATION_FAILED']) STOP_CODES.add(code);
+  const stageHint = error => ['FILTER', 'SCAN', 'PAGE_INFO', 'PROBE', 'DETAIL', 'DETAIL_DISCOVERY'].includes(error?.stage) ? `（阶段${error.stage}）` : '';
+  const safeOps = new Set(['filter', 'scan', 'pageInfo', 'begin', 'nextWork', 'open', 'findDetail', 'state', 'prepare', 'confirm', 'returned', 'receipt', 'end', 'bridge']);
+  const operationHint = error => safeOps.has(error?.op) ? `（操作${error.op}）` : '';
+  const lastReadHint = error => error?.op === 'findDetail' && error?.lastReadError === 'FRAME_LOST' ? '（最后读取FRAME_LOST/PROBE；opening详情发现未完成）' : '';
+  const probeHint = error => error?.probe ? `（帧${error.probe.frames}/异常${error.probe.frameErrors}/缺失${error.probe.missing}/不可读${error.probe.unreadable}/详情${error.probe.details}）` : '';
   const priorStop = () => lastStopReason ? ` 原始停止码：${lastStopReason}。` : '';
   const receiptHint = attempt => {
     if (!attempt || !['success', 'failed', 'unknown'].includes(attempt.outcome)) return '';
+    // A confirmed success is routine bookkeeping, not a warning: show nothing.
+    if (attempt.outcome === 'success' && attempt.returnState === 'confirmed') return '';
     // Only a bounded numeric application ID is rendered; never arbitrary page
     // text. Fixed state language distinguishes a receipt from a stop cause.
     const label = typeof attempt.id === 'string' && /^\d{1,32}$/.test(attempt.id) ? ` 上次申请${attempt.id}：` : ' 最近回执：';
-    if (attempt.outcome === 'success') return label + (attempt.returnState === 'confirmed' ? '服务器已返回成功，返回列表已核实。' : '服务器已返回成功，但返回列表未核实，请人工确认。');
+    if (attempt.outcome === 'success') return label + '服务器已返回成功，但返回列表未核实，请人工确认。';
     if (attempt.outcome === 'failed') return label + '服务器明确返回失败，请人工核对，不会重试该申请。';
     const reason = ['SUBMISSION_TIMEOUT', 'NETWORK_FAILURE', 'DUPLICATE_POST_BLOCKED', 'BRIDGE_TIMEOUT', 'POST_PAYLOAD_CHANGED'].includes(attempt.reason) ? `，回执原因${attempt.reason}` : '';
     return `${label}申请结果不明${reason}，请人工确认；这不是原始停止码。`;
@@ -25,6 +34,8 @@
   const log = message => {
     const node = el('log');
     if (!node) return;
+    const empty = node.querySelector('.approval-log-empty');
+    if (empty) empty.remove();
     const item = document.createElement('li');
     item.textContent = `${new Date().toLocaleTimeString()} ${message}`;
     node.append(item);
@@ -51,17 +62,31 @@
       log('详情执行回包丢失；已核对明确成功回执，继续只读校验原列表。');
       result = receipt;
     }
-    if (!result?.ok) throw new Error(result?.reason || 'BACKGROUND_LOST');
+    if (!result?.ok) {
+      const error = new Error(result?.reason || 'BACKGROUND_LOST');
+      if (['FILTER', 'SCAN', 'PAGE_INFO', 'PROBE', 'DETAIL'].includes(result?.stage)) error.stage = result.stage;
+      if (safeOps.has(op)) error.op = op;
+      if (result?.probe && typeof result.probe === 'object') {
+        const count = name => Number.isInteger(result.probe[name]) && result.probe[name] >= 0 ? result.probe[name] : 0;
+        error.probe = { frames: count('frames'), frameErrors: count('frameErrors'), missing: count('missing'), unreadable: count('unreadable'), details: count('details') };
+      }
+      throw error;
+    }
+    if (typeof result.build === 'string') lastBuild = result.build;
     return result;
   }
   async function until(operation, predicate, timeout = 20000) {
     const deadline = performance.now() + timeout;
+    let waitingStage;
     while (performance.now() < deadline) {
       const result = await operation();
       if (predicate(result)) return result;
+      if (result?.waiting && result.stage === 'DETAIL_DISCOVERY' && result.operation === 'findDetail' && result.lastReadError === 'FRAME_LOST') waitingStage = result.stage;
       await sleep(250);
     }
-    throw new Error('TIMEOUT_RESULT_UNKNOWN');
+    const error = new Error('TIMEOUT_RESULT_UNKNOWN');
+    if (waitingStage) { error.stage = waitingStage; error.op = 'findDetail'; error.lastReadError = 'FRAME_LOST'; }
+    throw error;
   }
   async function scan() {
     if (busy || running) return;
@@ -102,15 +127,16 @@
         return;
       }
       panelState(uncertain ? 'uncertain' : 'idle');
-      const gateHint = blockedCount > 0 ? `当前队列有 ${blockedCount} 条已尝试申请，禁止启动；不会跳过或重试，请人工核对。` : hasDetail ? '当前仍有审批详情，禁止启动；请先人工关闭并核对。' : '第1页只读重新检测通过；可再次显式确认启动，只处理无既往尝试的队列；未自动继续。';
-      set('status', gateHint + priorStop() + latestHint);
-      log(`筛选共 ${pager.total} 条，当前已加载 ${snapshot.rows.length} 条；固定第1页`);
+      const gateHint = blockedCount > 0 ? `当前队列有 ${blockedCount} 条已尝试申请，禁止启动；不会跳过或重试，请人工核对。` : hasDetail ? '当前仍有审批详情，禁止启动；请先人工关闭并核对。' : '';
+      set('status', uncertain ? gateHint + priorStop() + latestHint : gateHint);
+      if (!uncertain && (latestHint || lastStopReason)) log('历史记录（不阻止当前队列启动）：' + latestHint + priorStop());
+      log(`筛选共 ${pager.total} 条，当前已加载 ${snapshot.rows.length} 条；固定第1页；后台构建${lastBuild || '未知（未重新加载扩展）'}`);
     } catch (error) {
       uncertain = true;
       snapshot = null;
       panelState('uncertain');
       const code = stopCode(error);
-      set('status', `读取停止：${code || '未取得安全错误码'}；未解除启动保护。` + priorStop());
+      set('status', `读取停止：${code || '未取得安全错误码'}${stageHint(error)}；未解除启动保护。` + priorStop());
     }
     finally { busy = false; controls(); }
   }
@@ -123,6 +149,7 @@
       startingRunId = crypto.randomUUID();
       const started = await command('begin', { snapshot, requestedRunId: startingRunId });
       runId = started.runId;
+      log(`批次开始；后台构建${lastBuild || '未知（未重新加载扩展）'}`);
       startingRunId = null;
       running = true; stopRequested = false; busy = false; controls();
       panelState('running');
@@ -180,8 +207,8 @@
       } else {
         uncertain = uncertain || running || Boolean(currentId);
         panelState(uncertain ? 'uncertain' : 'stopped');
-        set('status', `整批已停止：${lastStopReason || '未取得安全错误码'}。请人工核对，切勿自动重试。`);
-        log(`批次停止；回执与列表返回未完成全链路核对，需人工确认，禁止自动重试。${lastStopReason || '未取得安全错误码'}`);
+        set('status', `整批已停止：${lastStopReason || '未取得安全错误码'}${stageHint(error)}${operationHint(error)}${lastReadHint(error)}${probeHint(error)}。请人工核对，切勿自动重试。`);
+        log(`批次停止；回执与列表返回未完成全链路核对，需人工确认，禁止自动重试。${lastStopReason || '未取得安全错误码'}${stageHint(error)}${operationHint(error)}${lastReadHint(error)}${probeHint(error)}`);
       }
     } finally {
       const ownedRunId = runId || startingRunId;
@@ -239,7 +266,7 @@
       set('status', '已请求停止：当前记录核对完回执/返回列表后停止，不会开始下一条。');
       controls();
     });
-    set('status', '先读取待审核第1页，再明确确认启动；自动处理尾部补位，不翻页。未知/失败不重试。');
+    set('status', '');
     controls();
   }
   mount().catch(error => {
