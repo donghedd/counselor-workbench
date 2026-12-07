@@ -31,10 +31,25 @@
   学分一律计入"学科交叉课组"——不限于方案里列出的那几门交叉课；
 - 挂科：文化素质类 / 学科交叉课程未通过标记 flex（不强制重修，可在课组内另选补足学分），
   不计入警示挂科门数；其余必修/限选课程挂科才计入警示；
+- 判定时点：大一上不判学分线（还没出分，分不清没选课和选了没出分）；大一下按
+  第一学年线的一半判（30/25/15 → 15/12.5/7.5）；大二上及以后一律严格按当年标准线。
 - 学分警示：按修业年限阈值表（1:30/25/15 2:70/55/45 3:110/85/75 4:留级115 退学105）；
 - 警示类型四类（从重到轻）：退学/留级/学业警示看有效学分有没有达到该年级学分线
   （1:30/25/15 2:70/55/45 3:110/85/75 4:留级115 退学105 5:退学135）；学分没踩线
   但有课的问题（挂了方案内且课组仍缺口的课、应修未修）归入课程警示。
+- 升入大四的成绩要求（大三结束时的门槛，只在大三下判定；大三上只显示进度；大四及以上已过门槛，
+  不再套用）：有效总学分不低于 115；已修专业核心课没有获得学分的科目不超过 2 门；
+  已修必修、限选（含专业核心课）没有获得学分的科目不超过 10 门。任一条不满足即
+  不符合升入大四要求，纳入留级警示。
+- 专业核心课 = 培养方案中标注了「专业核心课」的课组（如「专业必修 > 专业核心课-专业 /
+  -大类」「专业必修 > 专业核心课」），按课组名判定，不按课程性质猜。
+- 「没有获得学分的科目」= 已修未通过（挂科）+ 应修未修（未选课），按课程名去重；
+  「应修未修」只算培养方案计划学期早于当前学期、确实该修完却没修的课，还没开课或
+  已选课但成绩未出的不计；必修 / 限选按归口课组的根类判定。
+- 弹回大四要求（只在第 4 学年提示）：到第八学期初，除所修专业人才培养方案第八学期
+  规定的课程外，没有获得学分的必修、限选课不超过 5 门、其中专业核心课不超过 1 门，
+  且未获得学分的课程当学期均可修读，可申请跳级进入毕业年级并进入毕业审查程序。
+  门数统计按计划学期排除第八学期课程；「当学期均可修读」需人工核对。
 """
 import csv, datetime, io, json, os, re, zipfile, collections
 import xml.etree.ElementTree as ET
@@ -57,6 +72,65 @@ RE_NAME = re.compile(r"^[\u4e00-\u9fa5A-Za-z0-9（）()\-·ⅠⅡⅢⅣ／/ ]{2,
 MULTI_MARK = re.compile(r"^\((?:多选|单选)\d\)")
 
 YEAR_THRESHOLDS = {1: (30, 25, 15), 2: (70, 55, 45), 3: (110, 85, 75), 4: (None, 115, 105), 5: (None, None, 135)}
+
+# 升入大四的成绩要求（大三结束时的门槛）。只在大三下判定（大三上还没出分）：
+# 大四及以上已经过了这道门槛，不再套用；大二还没到 115 学分的目标，也不判。
+UPGRADE_STD = {"valid": YEAR_THRESHOLDS[4][1], "core": 2, "required": 10, "year": 3}
+# 弹回大四要求：只在第八学期初（第 4 学年）适用；门数统计排除培养方案第八学期的课。
+JUMPBACK_STD = {"required": 5, "core": 1, "year": 4}
+# 培养方案里标注了「专业核心课」的课组（专业核心课-专业 / -大类 / 专业核心课）
+CORE_CAT_MARK = "专业核心课"
+
+
+def _is_core_cat(cat):
+    """专业核心课：培养方案中标注了「专业核心课」的课组（含其下子课组）。"""
+    return CORE_CAT_MARK in (cat or "")
+
+
+def _is_required_cat(cat):
+    """必修 / 限选（含专业核心课）：按归口课组的根类判定。
+    专业必修 / 学科必修 / 通识必修 / 专业限选 / 通识限选 均计入；
+    第二课堂、学科交叉课组、方案外课程课组不计入。"""
+    root = (cat or "").split(" > ")[0]
+    return ("必修" in root) or ("限选" in root)
+
+
+def _count_unearned(failed, missing):
+    """统计「没有获得学分的科目」：已修未通过（挂科）+ 应修未修（未选课），按课程名去重。
+
+    返回 (总门数, 必修限选门数, 专业核心课门数)。必修限选含专业核心课，
+    所以核心课门数是必修限选门数的子集，与学校文件口径一致。
+    """
+    seen = set()
+    req = core = 0
+    for lst in (failed or [], missing or []):
+        for x in lst:
+            nm = str(x.get("n") or "").strip()
+            if not nm or nm in seen:
+                continue
+            seen.add(nm)
+            cat = str(x.get("cat") or "")
+            if _is_core_cat(cat):
+                core += 1
+            if _is_required_cat(cat):
+                req += 1
+    return len(seen), req, core
+
+
+def _effective_thresholds(yv, semester):
+    """判定用的学分线（学业警示 / 留级 / 退学）。
+
+    判定时点规则：
+      * 大一上（第 1 学年秋季）不判学分线——还没出分，分不清没选课和选了没出分；
+      * 大一下按第一学年线的一半判（30/25/15 → 15/12.5/7.5）；
+      * 大二上及以后一律严格按当年标准线。
+    """
+    base = YEAR_THRESHOLDS.get(yv) or YEAR_THRESHOLDS.get(5) or (None, None, None)
+    if yv == 1 and semester == 0:
+        return (None, None, None)
+    if yv == 1:
+        return tuple(None if v is None else v / 2.0 for v in base)
+    return base
 
 
 def _valid_credits(plan, catEarned):
@@ -1207,8 +1281,43 @@ def analyze_grades(fname, data):
         #             素质类用别的课补足了）的挂科不影响毕业，不予提醒。
         warn = {"type": "", "level": "", "note": ""}
         failed_n = len(failed)
-        # 第 6 学年及以上沿用第 5 学年标准（该年级只有退学线），避免高年级无标准可依
-        th = YEAR_THRESHOLDS.get(yv) or YEAR_THRESHOLDS.get(5) or (None, None, None)
+        # 判定时点：大一上不判学分线；大一下按第一学年线一半；大二上及以后严格按标准线
+        # （第 6 学年及以上沿用第 5 学年标准，该年级只有退学线）
+        th = _effective_thresholds(yv, cur[1])
+        # 升入大四 / 弹回大四：按「没有获得学分的科目」逐门核对
+        #（专业核心课 = 培养方案中标注了「专业核心课」的课组）
+        ue_total, ue_req, ue_core = _count_unearned(failed, missing)
+        up = {
+            "valid": valid, "needValid": UPGRADE_STD["valid"],
+            "okValid": (valid is None) or (valid >= UPGRADE_STD["valid"]),
+            "core": ue_core, "needCore": UPGRADE_STD["core"],
+            "okCore": ue_core <= UPGRADE_STD["core"],
+            "required": ue_req, "needRequired": UPGRADE_STD["required"],
+            "okRequired": ue_req <= UPGRADE_STD["required"],
+            "total": ue_total,
+            # 大三上（秋季）还没出分，分不清「没选课」和「选了没出分」，统一不判；
+            # 到 大三下（春季）成绩出来后才判定。
+            "applies": yv == UPGRADE_STD["year"] and cur[1] == 1,
+            "visible": yv == UPGRADE_STD["year"],
+        }
+        up["pass"] = up["okValid"] and up["okCore"] and up["okRequired"]
+        # 弹回大四：只数培养方案第八学期以外的课；门数口径同一套「未获学分科目」
+        plan_sem = {}
+        plan_year = int(plan.get("year") or 0) or 0
+        if plan_year:
+            for _code, _nm in (plan.get("codes") or {}).items():
+                _t = plan_term(_code)
+                if _t is not None:
+                    plan_sem[_norm_name(_nm)] = (_t[0] - plan_year) * 2 + _t[1] + 1
+        def _keep_for_jump(x):
+            return plan_sem.get(_norm_name(str(x.get("n") or ""))) != 8
+        jb_total, jb_req, jb_core = _count_unearned(
+            [f for f in failed if _keep_for_jump(f)], [m for m in missing if _keep_for_jump(m)])
+        jump = {"required": jb_req, "needRequired": JUMPBACK_STD["required"],
+                "core": jb_core, "needCore": JUMPBACK_STD["core"],
+                "applies": yv == JUMPBACK_STD["year"],
+                "okCounts": jb_req <= JUMPBACK_STD["required"]
+                            and jb_core <= JUMPBACK_STD["core"]}
         notes = []
         # 自由课组（文化素质/外语/交叉）学分没凑够：属"应获未获"，在说明里点出缺口
         for sk in short:
@@ -1223,9 +1332,22 @@ def analyze_grades(fname, data):
         if valid is not None and th[2] is not None and valid < th[2]:
             warn["type"] = "退学警示"
             warn["level"] = "有效 %.1f 学分，低于退学线 %g 分（累计 %.1f）" % (valid, th[2], earned)
-        elif valid is not None and th[1] is not None and valid < th[1]:
+        elif (valid is not None and th[1] is not None and valid < th[1]) \
+                or (up["applies"] and not up["pass"]):
             warn["type"] = "留级警示"
-            warn["level"] = "有效 %.1f 学分，低于留级线 %g 分（累计 %.1f）" % (valid, th[1], earned)
+            bits = []
+            if valid is not None and th[1] is not None and valid < th[1]:
+                bits.append("有效 %.1f 学分，低于留级线 %g 分（累计 %.1f）" % (valid, th[1], earned))
+            if up["applies"] and not up["pass"]:
+                miss = []
+                if not up["okValid"]:
+                    miss.append("有效学分 %s 低于 %g 分" % (valid, up["needValid"]))
+                if not up["okCore"]:
+                    miss.append("专业核心课未获学分 %d 门（限 %d 门）" % (up["core"], up["needCore"]))
+                if not up["okRequired"]:
+                    miss.append("必修/限选未获学分 %d 门（限 %d 门）" % (up["required"], up["needRequired"]))
+                bits.append("不符合升入大四成绩要求：" + "、".join(miss))
+            warn["level"] = "；".join(bits)
         elif valid is not None and th[0] is not None and valid < th[0]:
             warn["type"] = "学业警示"
             warn["level"] = "有效 %.1f 学分，低于学业警示线 %g 分（累计 %.1f）" % (valid, th[0], earned)
@@ -1250,6 +1372,14 @@ def analyze_grades(fname, data):
             if todo:
                 more = (len(fail_short) + len(missing)) > len(todo)
                 notes.append("待完成：" + "、".join(todo) + ("…" if more else ""))
+        if up["visible"]:
+            notes.append("升入大四核对：有效学分 %s/%g、专业核心课未获 %d/%d 门、必修限选未获 %d/%d 门"
+                         % (("—" if valid is None else "%.1f" % valid), up["needValid"],
+                            up["core"], up["needCore"], up["required"], up["needRequired"]))
+        if warn["type"] == "留级警示" and jump["applies"] and jump["okCounts"]:
+            notes.append("弹回大四：门数条件满足（除第八学期规定课程外，未获必修/限选 %d 门、专业核心课 %d 门）；"
+                         "若当学期均可修读，可申请跳级进入毕业年级并进入毕业审查程序"
+                         % (jump["required"], jump["core"]))
         if not warn["type"] and yv >= 4 and not notes:
             notes.append("第四学年：须修满培养方案全部学分方可毕业")
         warn["note"] = "；".join(notes)
@@ -1262,6 +1392,7 @@ def analyze_grades(fname, data):
             "unearned": {"g": unearned_g, "c": unearned_c},
             "cats": {k: round(v, 1) for k, v in catEarned.items() if v > 0},
             "cur": current_rows, "warn": warn,
+            "upgrade": up, "jumpback": jump,
             "fix": fix_by_sid.get(sid, []),
         }
     # 方案课程明细：每门课的归口课组 + 计划学期 + 学分 + 课程性质 + 同专业修读率
@@ -1414,6 +1545,8 @@ def load_academic():
     if os.path.exists(ANALYSIS_FILE):
         with open(ANALYSIS_FILE, encoding="utf-8") as f:
             ana = json.load(f)
+    th = {str(k): list(v) for k, v in YEAR_THRESHOLDS.items()}
+    th["upgrade"] = dict(UPGRADE_STD)
+    th["jumpback"] = dict(JUMPBACK_STD)
     return {"plans": plans.get("majors", {}), "analysis": ana, "warnings": read_warnings(),
-            "follows": read_follow(),
-            "thresholds": {str(k): list(v) for k, v in YEAR_THRESHOLDS.items()}}
+            "follows": read_follow(), "thresholds": th}

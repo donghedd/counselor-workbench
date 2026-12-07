@@ -2572,15 +2572,79 @@ function renderCommittee(){
 if($("#gn-wz-n"))$("#gn-wz-n").textContent=cnt(S,x=>x["外住_审批状态"]);
 /* ---------- 学业模块：培养方案 + 成绩分析 + 学业警示 ---------- */
 const AC=DATA.academic||{},ACPL=AC.plans||{},ANA=AC.analysis||{},ASTU=ANA.students||{},ACWARN=AC.warnings||[],THRESH=AC.thresholds||{},ANAPC=ANA.planCourses||{};
+/* ---- 升入大四 / 弹回大四标准（留级判定的一部分）----
+   专业核心课 = 培养方案里标注了「专业核心课」的课组（专业核心课-专业 / -大类 / 专业核心课）。
+   「没有获得学分的科目」= 已修未通过（failed 挂科）+ 应修未修（missing 未选课），按课程名去重，
+   与工作台「未获学分科目」口径一致；必修、限选按培养方案归口课组的根类判定（含专业核心课）。 */
+const AC_UP=Object.assign({valid:115,core:2,required:10,year:3},THRESH.upgrade||{});
+const AC_TERM=String(ANA.currentTerm||""),AC_SPRING=/春/.test(AC_TERM);
+const AC_JB=Object.assign({required:5,core:1},THRESH.jumpback||{});
+const AC_CORE_CAT=/专业核心课/,AC_REQ_ROOT=/必修|限选/;
+function acIsCoreCat(c){return AC_CORE_CAT.test(String(c||""))}
+function acIsReqCat(c){return AC_REQ_ROOT.test(String(c||"").split(" > ")[0])}
+function acUnearnedCounts(p){
+  const seen=new Set();let core=0,req=0;
+  [p.failed||[],p.missing||[]].forEach(list=>list.forEach(x=>{
+    const nm=String(x.n||"").trim();if(!nm||seen.has(nm))return;
+    seen.add(nm);const cat=String(x.cat||"");
+    if(acIsCoreCat(cat))core++;
+    if(acIsReqCat(cat))req++;
+  }));
+  return {total:seen.size,core:core,required:req};
+}
+function acUpgrade(sid){
+  const p=ASTU[sid];if(!p)return null;
+  if(p.upgrade&&p.upgrade.pass!==undefined)return p.upgrade;   /* 新版分析结果自带 */
+  const c=acUnearnedCounts(p);                                   /* 兼容旧分析结果：前端现算 */
+  const okValid=p.valid==null||p.valid>=AC_UP.valid;
+  const u={valid:p.valid,needValid:AC_UP.valid,okValid:okValid,
+    core:c.core,needCore:AC_UP.core,okCore:c.core<=AC_UP.core,
+    required:c.required,needRequired:AC_UP.required,okRequired:c.required<=AC_UP.required,
+    total:c.total,applies:(p.year||0)===AC_UP.year&&AC_SPRING,visible:(p.year||0)===AC_UP.year};
+  u.pass=u.okValid&&u.okCore&&u.okRequired;
+  return u;
+}
+function acJumpback(sid){
+  const p=ASTU[sid];if(!p)return null;
+  if(p.jumpback&&p.jumpback.okCounts!==undefined)return p.jumpback;
+  const c=acUnearnedCounts(p);
+  return {required:c.required,needRequired:AC_JB.required,core:c.core,needCore:AC_JB.core,
+    okCounts:c.required<=AC_JB.required&&c.core<=AC_JB.core};
+}
+/* 自动警示结论：后端原始 warn + 升入大四三条（不达标 → 留级警示）+ 弹回大四门数提示 */
+function acWarnOf(sid){
+  const p=ASTU[sid];if(!p)return null;
+  const up=acUpgrade(sid),upFail=!!(up&&up.applies&&!up.pass);
+  const base=(p.warn&&p.warn.type)||"";
+  if(!base&&!upFail)return null;
+  let type=base,lv=(p.warn&&p.warn.level)||"",note=(p.warn&&p.warn.note)||"";
+  if(upFail&&type!=="退学警示"&&!p.upgrade){
+    const miss=[];
+    if(!up.okValid)miss.push("有效学分 "+(p.valid==null?"—":p.valid)+" 低于 "+up.needValid+" 分");
+    if(!up.okCore)miss.push("专业核心课未获学分 "+up.core+" 门（限 "+up.needCore+" 门）");
+    if(!up.okRequired)miss.push("必修/限选未获学分 "+up.required+" 门（限 "+up.needRequired+" 门）");
+    const extra="不符合升入大四成绩要求："+miss.join("、");
+    lv=(type==="留级警示"&&lv)?lv+"；"+extra:extra;
+    type="留级警示";
+    note=(note?note+"；":"")+"升入大四核对：有效学分 "+(p.valid==null?"—":p.valid)+"/"+up.needValid+
+      "、专业核心课未获 "+up.core+"/"+up.needCore+" 门、必修限选未获 "+up.required+"/"+up.needRequired+" 门";
+  }
+  if(type==="留级警示"&&(p.year||0)===4&&!p.jumpback){
+    const jb=acJumpback(sid);
+    if(jb&&jb.okCounts)note+="；弹回大四：门数条件满足（未获必修/限选 "+jb.required+" 门、专业核心课 "+jb.core+
+      " 门），若不含第八学期规定课程且当学期均可修读，可申请跳级进入毕业年级并进入毕业审查程序";
+  }
+  return {type:type,lv:lv,note:note,up:up};
+}
 const acRec=sid=>ASTU[sid];
 const acManualOf=sid=>ACWARN.filter(r=>r["学号"]===sid);
-const acWarnStudents=(()=>{const s=new Set();Object.keys(ASTU).forEach(sid=>{const p=ASTU[sid];if(p.warn&&p.warn.type)s.add(sid)});ACWARN.forEach(r=>{if(r["学号"])s.add(r["学号"])});S.forEach(x=>{const g=parseFloat(x["GPA"]);if(!isNaN(g)&&g<2.5&&x["学号"])s.add(String(x["学号"]))});return s})();
+const acWarnStudents=(()=>{const s=new Set();Object.keys(ASTU).forEach(sid=>{if(acWarnOf(sid))s.add(sid)});ACWARN.forEach(r=>{if(r["学号"])s.add(r["学号"])});S.forEach(x=>{const g=parseFloat(x["GPA"]);if(!isNaN(g)&&g<2.5&&x["学号"])s.add(String(x["学号"]))});return s})();
 if($("#bn-ac"))$("#bn-ac").textContent=acWarnStudents.size||"—";
 let acTypesF=[],acClassF="";
 PG_DRAW["ac-warn"]=()=>acWarnTable();
 function acAllRows(){
   const rows=[];
-  Object.keys(ASTU).forEach(sid=>{const p=ASTU[sid];if(p.warn&&p.warn.type)rows.push({sid:sid,name:p.name||nameOfSid(sid),cls:p.class||(S.find(x=>x["学号"]===sid)||{})["班级"]||"",year:p.year,earned:p.earned,valid:p.valid,fn:(p.failed||[]).length,mn:(p.missing||[]).length,ue:(p.unearned?(((p.unearned.g||[]).length)+((p.unearned.c||[]).length)):((p.failed||[]).length+(p.missing||[]).length)),type:p.warn.type,lv:p.warn.level||"",note:p.warn.note||"",src:"自动",id:"",fixN:(p.fix||[]).length})});
+  Object.keys(ASTU).forEach(sid=>{const p=ASTU[sid],w=acWarnOf(sid);if(w)rows.push({sid:sid,name:p.name||nameOfSid(sid),cls:p.class||(S.find(x=>x["学号"]===sid)||{})["班级"]||"",year:p.year,earned:p.earned,valid:p.valid,fn:(p.failed||[]).length,mn:(p.missing||[]).length,ue:(p.unearned?(((p.unearned.g||[]).length)+((p.unearned.c||[]).length)):((p.failed||[]).length+(p.missing||[]).length)),type:w.type,lv:w.lv,note:w.note,src:"自动",id:"",fixN:(p.fix||[]).length})});
   ACWARN.forEach(r=>rows.push({sid:r["学号"],name:r["姓名"]||nameOfSid(r["学号"]),cls:(S.find(x=>x["学号"]===r["学号"])||{})["班级"]||"",year:"",earned:"",fn:"",mn:"",type:r["警示类型"]||"学业警示",lv:"",note:(r["级别"]?"["+r["级别"]+"] ":"")+(r["原因"]||"")+(r["学期"]?"（"+r["学期"]+"）":""),src:"手动",id:r["记录ID"]}));
   /* 学位证警示：GPA 低于 2.5（已有学业类警示的同学不重复出条，表格里另有「学位证警示」列） */
   const hasAcWarn=new Set(Object.keys(ASTU).filter(sid=>ASTU[sid].warn&&ASTU[sid].warn.type));
@@ -2724,7 +2788,26 @@ function acThreshBox(){
   box.innerHTML='<div class="filters" style="align-items:center"><b>学业警示标准</b></div>'+
     '<table><tr><th>学年</th><th>学业警示线</th><th>留级线</th><th>退学线</th></tr>'+
     row("第 1 学年",1)+row("第 2 学年",2)+row("第 3 学年",3)+row("第 4 学年",4)+row("第 5 学年",5)+
-    '</table>';
+    '</table>'+
+    '<div class="small" style="margin-top:8px;line-height:1.8">判定时点：大一上不判学分线；大一下按第一学年线的一半（15 / 12.5 / 7.5）；大二上及以后严格按上表标准线。大三上不判「升入大四」三条，到大三下才判。</div>'+
+    acStdExtra();
+}
+/* 表格下方：升入大四的成绩要求 / 弹回大四要求（学校规定原文）；这两条同时纳入留级判定 */
+function acStdExtra(){
+  return '<div style="margin-top:16px;display:grid;gap:12px">'+
+    '<div style="border:1px solid var(--line);border-radius:8px;padding:12px 14px">'+
+      '<b style="font-size:13.5px">升入大四的成绩要求</b>'+
+      '<ol style="margin:8px 0 0;padding-left:22px;line-height:1.95;font-size:13px">'+
+        '<li>所取得有效总学分不低于 '+AC_UP.valid+'</li>'+
+        '<li>已修专业核心课没有获得学分的科目不超过 '+AC_UP.core+' 门</li>'+
+        '<li>已修必修、限选（含专业核心课）没有获得学分的科目不超过 '+AC_UP.required+' 门</li>'+
+      '</ol></div>'+
+    '<div style="border:1px solid var(--line);border-radius:8px;padding:12px 14px">'+
+      '<b style="font-size:13.5px">弹回大四要求</b>'+
+      '<p style="margin:8px 0 0;line-height:1.95;font-size:13px">到第八学期初，除所修专业人才培养方案第八学期规定的课程外，没有获得学分的必修、限选课门数不超过 '+AC_JB.required+' 门，其中专业核心课不超过 '+AC_JB.core+' 门，且未获得学分的课程当学期均可修读，可申请跳级进入毕业年级并进入毕业审查程序。</p>'+
+    '</div>'+
+    '<div class="small" style="line-height:1.8">口径说明：专业核心课指培养方案中标注了「专业核心课」的课组（如「专业核心课-专业」「专业核心课-大类」）；「没有获得学分的科目」按工作台「未获学分科目」统计，含已修未通过与应修未修、按课程名去重，其中应修未修只算计划学期已经过去、该修完却没修的课（还没开课、已选课但成绩未出的不计）；必修、限选按培养方案归口课组判定。「升入大四」在大三上只显示进度、不判定（还没出分分不清没选还是没出分），大三下成绩出来后才判定；大四及以上不再套用。「弹回大四」只在第 4 学年提示，门数已按计划学期排除第八学期课程，其中「当学期均可修读」需人工核对。</div>'+
+  '</div>';
 }
 function renderAcPlans(){
   const box=$("#ac-plans");if(!box)return;
@@ -2807,7 +2890,11 @@ function acImportModal(kind){
   $("#mbody").innerHTML='<span class="close" onclick="closeModal()">✕</span><h3>'+(isPlan?"导入培养方案":"导入全校成绩")+'</h3>'+
     '<div class="small" style="margin:-2px 0 12px">'+(isPlan?
       '上传「2023级xx主修培养方案--方案内表现课程信息.xlsx」类型的文件（文件名需含“xx主修培养方案”），系统自动识别专业、解析类别学分要求与方案内课程。<b>一个专业只保留一份方案</b>：该专业已有方案时不能直接覆盖，需先在方案卡片上点「删除方案」，删除后再导入新文件。':
-      '上传「全校成绩查询」xlsx，自动按学号匹配学生并生成学业分析：挂科（成绩低于60分或不及格，方案内已挂课程全部列出）、应修未修（逐门核对培养方案里列出的课程：没修 / 没通过就点名；文化素质类与学科交叉课组只核对学分缺口）、学科交叉（培养方案外课程）、累计学分与有效学分（有效学分按课组封顶，用于退学/留级判定）。当前学期成绩还没出的算在修，已出分且不及格的按挂科计。')+'</div>'+
+      ('<div style="margin-bottom:4px"><b>操作步骤：</b></div>'+
+       '<div style="line-height:1.8">1. 打开本科教学服务平台，切换为辅导员模式<br>'+
+       '2. 点击成绩——全校成绩查询——查询成绩<br>'+
+       '3. 选择“全部+最高成绩”，点击搜索<br>'+
+       '4. 导出</div>'))+'</div>'+
     '<div class="drop" id="ac-drop"><div class="dz-t">把 xlsx 文件拖到这里</div>'+
       '<button class="btn primary" style="margin-top:10px" onclick="pickFile(\'ac-file\')">选择文件…</button>'+
       '<div class="dz-s">仅支持 .xlsx</div></div>'+
@@ -2931,7 +3018,21 @@ function acBlock(sid){
     return '<h4 style="margin:10px 0 4px">'+title+'（'+rows.length+'）</h4><table><tr>'+cols.map(c=>'<th>'+c+'</th>').join("")+'</tr>'+rows.join("")+'</table>';
   };
   let h='<div class="talk-wrap" style="margin-top:10px"><div class="talk-h"><h3>学业情况</h3><span class="small">第 '+p.year+' 学年 ｜ 累计学分：'+p.earned+' ｜ 有效学分：'+(p.valid!=null?p.valid:"—")+'</span></div>';
-  if(p.warn&&p.warn.type)h+='<div style="margin:6px 0"><span class="tag '+(p.warn.type==="课程警示"?"tb":p.warn.type==="学业警示"?"ty":"tr")+'">'+esc(p.warn.type)+'</span> <span class="small">'+esc(p.warn.level||"")+(p.warn.note?" · "+esc(p.warn.note):"")+'</span></div>';
+  const w=acWarnOf(sid);
+  if(w&&w.type)h+='<div style="margin:6px 0"><span class="tag '+(w.type==="课程警示"?"tb":w.type==="学业警示"?"ty":"tr")+'">'+esc(w.type)+'</span> <span class="small">'+esc(w.lv)+(w.note?" · "+esc(w.note):"")+'</span></div>';
+  const up=w?w.up:acUpgrade(sid);
+  if(up&&(up.visible===undefined?up.applies:up.visible)){
+    const ok=x=>x?'<span class="tag tg">达标</span>':'<span class="tag tr">未达标</span>';
+    h+='<h4 style="margin:12px 0 4px">升入大四的成绩要求</h4>'+
+      '<table><tr><th>要求</th><th>当前</th><th>标准</th><th>结果</th></tr>'+
+      '<tr><td>所取得有效总学分</td><td>'+(p.valid==null?"—":p.valid)+'</td><td>不低于 '+up.needValid+'</td><td>'+ok(up.okValid)+'</td></tr>'+
+      '<tr><td>已修专业核心课没有获得学分的科目</td><td>'+up.core+' 门</td><td>不超过 '+up.needCore+' 门</td><td>'+ok(up.okCore)+'</td></tr>'+
+      '<tr><td>已修必修、限选（含专业核心课）没有获得学分的科目</td><td>'+up.required+' 门</td><td>不超过 '+up.needRequired+' 门</td><td>'+ok(up.okRequired)+'</td></tr>'+
+      '</table>';
+    const jb=acJumpback(sid);
+    if(jb&&(p.year||0)===4)h+='<div class="small" style="margin:6px 0;line-height:1.8">弹回大四：未获学分的必修、限选 '+jb.required+' 门（限 '+jb.needRequired+' 门），其中专业核心课 '+jb.core+' 门（限 '+jb.needCore+' 门）— '+
+      (jb.okCounts?'门数条件满足；若不含第八学期规定课程且当学期均可修读，可申请跳级进入毕业年级并进入毕业审查程序':'门数条件不满足，暂不符合弹回大四要求')+'</div>';
+  }
   const hasAny=(p.failed||[]).length||(p.missing||[]).length||(p.short||[]).length||mw.length;
   if(!hasAny){h+='<div class="small" style="margin:4px 0">截止目前没有未获学分的科目</div>'}
   const UE=p.unearned||{g:[],c:[]};

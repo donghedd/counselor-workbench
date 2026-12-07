@@ -40,7 +40,7 @@
   const TOPICS = new Set(['思想引领', '校园安全', '学业指导', '生涯规划', '心理健康', '资助帮扶']);
   const STORAGE_KEY = 'ledger543.submitted';
   const LAST_SUBMIT_KEY = 'l543.lastSubmitAt';
-  const SUBMIT_INTERVAL = 60000;
+  const SUBMIT_INTERVAL = 10000;
   let lastSubmitAt = 0;
   const MAX_EXCEL = 8 * 1024 * 1024;
   const MAX_PHOTO = 10 * 1024 * 1024;
@@ -934,7 +934,7 @@
     while (!stopRequested) {
       const remaining = lastSubmitAt ? SUBMIT_INTERVAL - (Date.now() - lastSubmitAt) : 0;
       if (remaining <= 0) return true;
-      setText('progress-text', `等待 ${Math.ceil(remaining / 1000)} 秒（每分钟最多提交 1 条）`);
+      setText('progress-text', `等待 ${Math.ceil(remaining / 1000)} 秒（每 ${SUBMIT_INTERVAL / 1000} 秒最多提交 1 条）`);
       await sleep(Math.min(500, remaining));
     }
     setText('progress-text', '已停止（未提交当前记录）');
@@ -1134,7 +1134,7 @@
             await chrome.storage.local.set({ [LAST_SUBMIT_KEY]: lastSubmitAt });
           } catch (_) {
             halted = true;
-            throw new UserError('无法读取或保存提交时间，为保证每分钟最多提交 1 条，已停止');
+            throw new UserError(`无法读取或保存提交时间，为保证每 ${SUBMIT_INTERVAL / 1000} 秒最多提交 1 条，已停止`);
           }
           progress(processed, batch.length, '正在提交');
           submitting = true;
