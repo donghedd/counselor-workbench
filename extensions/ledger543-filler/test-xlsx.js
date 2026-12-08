@@ -112,12 +112,12 @@ catch (_) {
 }
 
 const sandbox = {
-  window: {}, ArrayBuffer, Uint8Array, DataView, TextDecoder, Blob,
+  window: {}, ArrayBuffer, Uint8Array, DataView, TextDecoder, TextEncoder, Blob,
   DOMParser: FixtureDOMParser, DecompressionStream: TestDecompressionStream
 };
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(path.join(__dirname, 'xlsx.js'), 'utf8'), sandbox, { filename: 'xlsx.js' });
-const { parseXlsx } = sandbox.window.LedgerXlsx;
+const { parseXlsx, buildXlsx } = sandbox.window.LedgerXlsx;
 
 function crc32(bytes) {
   let crc = 0xffffffff;
@@ -250,6 +250,13 @@ async function main() {
   await rejects('external XML entities rejected', zip(withSheet('<!DOCTYPE worksheet [<!ENTITY x SYSTEM "file:///secret">]><worksheet>&x;</worksheet>')), 'XML_ENTITIES_UNSUPPORTED');
   await rejects('malformed XML sanitized', zip(withSheet('<worksheet><sheetData></worksheet>')), 'INVALID_XML');
   await rejects('shared string index checked', zip(withSheet(sheetXml('<c t="s"><v>99</v></c>'))), 'INVALID_SHARED_STRING');
+  await test('shared-string cells without a value are treated as empty', async () => {
+    // WPS leaves t="s" with no <v> after clearing a cell; that is a blank, not a broken index.
+    const fixture = withSheet(sheetXml(
+      '<c r="A1" t="s"/><c r="B1" t="s"><v></v></c><c r="C1" t="inlineStr"><is><t>ok</t></is></c>'
+    ));
+    assert.deepEqual(plain((await parseXlsx(arrayBuffer(zip(fixture)))).rows), [['', '', 'ok']]);
+  });
   await rejects('sparse cell allocation limit', zip(withSheet(sheetXml('<c r="ZZZZ1"><v>1</v></c>'))), 'SHEET_TOO_LARGE');
   await rejects('physical cell limit', zip(withSheet(sheetXml('<c/>'.repeat(20001)))), 'SHEET_TOO_LARGE');
   const external = { ...parts, 'xl/_rels/workbook.xml.rels': parts['xl/_rels/workbook.xml.rels'].replace('Id="first"', 'Id="first" TargetMode="External"') };
@@ -259,6 +266,23 @@ async function main() {
   await rejects('CRC corruption detected', corrupt, 'ZIP_CRC_MISMATCH');
   const largePart = { ...parts, 'xl/sharedStrings.xml': ' '.repeat(8 * 1024 * 1024 + 1) };
   await rejects('expanded XML part limit', zip(largePart), 'FILE_TOO_LARGE');
+  await test('buildXlsx round-trips Chinese, XML metacharacters and blank cells', async () => {
+    const rows = [
+      ['行号', '记录编号', '学号', '学生姓名', '错误说明'],
+      ['2', 'R-001', '2023001', '张三 & 李四', '联系方式只能是 电话/邮件/面谈/短信联系；<微信> 不允许'],
+      ['整批', '', '', '', '严格一致：所选照片与全部记录未形成一一对应'],
+      ['3', 'R-002', '', '', '照片歧义：照片组内有多张与记录编号同名的图片']
+    ];
+    const bytes = buildXlsx(rows);
+    assert.equal(bytes[0], 0x50);
+    assert.equal(bytes[1], 0x4b);
+    assert.deepEqual(plain((await parseXlsx(arrayBuffer(Buffer.from(bytes)))).rows), rows);
+  });
+  await test('buildXlsx rejects invalid report shapes', () => {
+    assert.throws(() => buildXlsx([]), /INVALID_REPORT/);
+    assert.throws(() => buildXlsx('not rows'), /INVALID_REPORT/);
+    assert.throws(() => buildXlsx([Array(65).fill('x')]), /INVALID_REPORT/);
+  });
   console.log(`PASS total=${passed}; parsed_rows=${expected.rows.length}`);
 }
 

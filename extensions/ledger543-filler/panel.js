@@ -40,11 +40,11 @@
   const TOPICS = new Set(['思想引领', '校园安全', '学业指导', '生涯规划', '心理健康', '资助帮扶']);
   const STORAGE_KEY = 'ledger543.submitted';
   const LAST_SUBMIT_KEY = 'l543.lastSubmitAt';
-  const SUBMIT_INTERVAL = 10000;
+  const SUBMIT_INTERVAL = 15000;
   let lastSubmitAt = 0;
   const MAX_EXCEL = 8 * 1024 * 1024;
   const MAX_PHOTO = 10 * 1024 * 1024;
-  const IDS = ['download-template', 'refresh-page', 'page-detection', 'page-type', 'activity-name', 'page-hint', 'pick-excel', 'excel-input', 'excel-name', 'pick-images', 'images-input', 'strict-images', 'image-count', 'total-count', 'ready-count', 'error-count', 'preview-body', 'validation-errors', 'fill-only', 'fill-only-hint', 'start', 'stop', 'progress', 'progress-text', 'results'];
+  const IDS = ['download-template', 'download-errors', 'refresh-page', 'page-detection', 'page-type', 'activity-name', 'page-hint', 'pick-excel', 'excel-input', 'excel-name', 'pick-images', 'images-input', 'strict-images', 'image-count', 'total-count', 'ready-count', 'error-count', 'preview-body', 'validation-errors', 'fill-only', 'fill-only-hint', 'start', 'stop', 'progress', 'progress-text', 'results'];
   const elements = {};
   let records = [];
   let importErrors = [];
@@ -76,9 +76,10 @@
   const activityName = page => text(page && (page.activityName || page.activity?.name));
   const activityDate = (page, edge) => text(page && (page[`activity${edge}`] || page[`${edge.toLowerCase()}Date`] || page.activity?.[`${edge.toLowerCase()}Date`]));
   const errorsFor = record => [...record.errors, ...record.photoErrors, ...record.runtimeErrors, ...(record.studentErrors || [])];
-  const eligible = record => errorsFor(record).length === 0 && Boolean(record.photo) && !record.committed;
+  // skipped：学校以「同一时间段已有谈话」拒收，重试必然再冲突，直到改表重新导入。
+  const eligible = record => errorsFor(record).length === 0 && Boolean(record.photo) && !record.committed && !record.skipped;
   // Student preflight failures are retryable, but must never disappear from the batch.
-  const canPreflight = record => record.errors.length === 0 && record.photoErrors.length === 0 && record.runtimeErrors.length === 0 && Boolean(record.photo) && !record.committed;
+  const canPreflight = record => record.errors.length === 0 && record.photoErrors.length === 0 && record.runtimeErrors.length === 0 && Boolean(record.photo) && !record.committed && !record.skipped;
 
   function pageRoute(page) {
     return page?.route || (() => {
@@ -284,6 +285,12 @@
       }
       return entry.result;
     } catch (error) {
+      if (name === 'cancelForm') {
+        // 点「取消」会离开表单，回复可能随文档销毁而丢失；只复核是否已离开表单，绝不重放。
+        const page = await operation(tabId, 'detect', undefined).catch(() => null);
+        if (page && page.pageType !== 'form') return { ok: true, cancelled: true };
+        throw error;
+      }
       if (error instanceof UnknownOperationError && name === 'clickAdd') {
         // A lost response may follow a real click. Only inspect; never replay it.
         const page = await operation(tabId, 'detect', undefined, options).catch(error => {
@@ -385,6 +392,63 @@
       anchor.remove();
     } catch (_) {
       if (stillValid()) hint('模板下载失败');
+    } finally {
+      if (url) setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  }
+
+  // 预检错误清单：只收集插件本地能判定的错误，名册/寝室号类仍须到工作台核对。
+  function errorReportRows() {
+    const rows = [['行号', '记录编号', '学号', '学生姓名', '错误说明']];
+    for (const message of importErrors) rows.push(['整批', '', '', '', message]);
+    for (const message of imageErrors) rows.push(['整批', '', '', '', message]);
+    for (const record of records) {
+      const messages = [...errorsFor(record), ...(record.pending || [])];
+      if (!messages.length) continue;
+      rows.push([
+        String(record.rowNumber), record.id,
+        record.student_ids.join('；'),
+        record.students.map(student => student.name).join('；'),
+        messages.join('；')
+      ]);
+    }
+    return rows;
+  }
+
+  function toBase64(bytes) {
+    let binary = '';
+    for (let index = 0; index < bytes.length; index += 0x8000) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(index, index + 0x8000));
+    }
+    return btoa(binary);
+  }
+
+  async function downloadErrors() {
+    const rows = errorReportRows();
+    const type = activeLedger || lastDetectedLedger;
+    const filename = `543台账-${LEDGERS[type]?.name || '台账'}-预检错误.xlsx`;
+    let url;
+    try {
+      const xlsx = await dependency('LedgerXlsx', 'xlsx.js');
+      const bytes = xlsx.buildXlsx(rows);
+      // 内容脚本没有 chrome.downloads，交给后台弹「另存为」，用户自己选保存地址。
+      const saved = await chrome.runtime.sendMessage({
+        type: 'l543:save-errors', filename, base64: toBase64(bytes)
+      });
+      if (saved?.ok) { hint('错误清单已保存到所选位置'); return; }
+      if (saved?.cancelled) { hint('已取消保存'); return; }
+      // 下载 API 不可用时退回页面默认下载，不阻断功能。
+      const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = filename;
+      shadow.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      hint('错误清单已下载');
+    } catch (_) {
+      hint('错误清单下载失败');
     } finally {
       if (url) setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
@@ -558,7 +622,12 @@
         row.className = 'preview-row';
         row.setAttribute('role', 'listitem');
         const errors = errorsFor(record);
-        const status = record.committed ? '已提交' : record.runtimeErrors.length ? '失败' : errors.length ? '错误' : !record.photo ? '待选照片' : record.status === '已填写（未提交）' ? record.status : '就绪';
+        const status = record.committed ? '已提交'
+          : record.skipped ? '已跳过'
+          : record.runtimeErrors.length ? '失败'
+          : errors.length ? '错误'
+          : !record.photo ? '待选照片'
+          : record.status === '已填写（未提交）' ? record.status : '就绪';
         row.dataset.status = status;
         const names = record.students.map(student => student.name).join('；');
         const detail = record.ledger === 'dorm' ? [record.apartment, record.bedrooms.join('；')] : record.ledger === 'family' ? [record.student_ids[0], names, record.sendType] : [names];
@@ -578,12 +647,12 @@
         body.appendChild(row);
       }
     }
-    if (elements['validation-errors']) {
-      elements['validation-errors'].hidden = !(
-        importErrors.length || imageErrors.length ||
-        records.some(record => errorsFor(record).length || record.pending?.length)
-      );
-    }
+    const hasErrors = Boolean(
+      importErrors.length || imageErrors.length ||
+      records.some(record => errorsFor(record).length || record.pending?.length)
+    );
+    if (elements['validation-errors']) elements['validation-errors'].hidden = !hasErrors;
+    if (elements['download-errors']) elements['download-errors'].hidden = !hasErrors;
     controls();
   }
 
@@ -1143,6 +1212,34 @@
           if (outcome === 'committed') {
             submitting = false;
             halted = !await confirmSubmittedRecord(tabId, beforeSubmit, record, key, currentActivity);
+          } else if (outcome === 'time_conflict') {
+            submitting = false;
+            record.skipped = '时间冲突';
+            resultLine(record, '时间冲突，已跳过');
+            // 学校因「同一时间段已有谈话」拒收：先点「确定」关提示，再点「取消」回列表继续。
+            let cancelled = false;
+            // 留一点时间给弹层和遮罩退场，否则「取消」可能被遮罩挡住。
+            await sleep(400);
+            try {
+              const result = await operation(tabId, 'cancelForm');
+              // NOT_FORM 说明点「确定」后页面已经自己回到列表，同样算返回成功。
+              cancelled = result.cancelled === true || result.reason === 'NOT_FORM';
+            } catch (error) {
+              // 返回列表会换文档，脚本回复可能丢失，此时按已返回处理。
+              cancelled = error instanceof FrameLostError;
+            }
+            if (cancelled) {
+              // 让目标与页面状态跟到列表，下一条的 readyForm 才能直接点「添加」。
+              try {
+                const page = await operation(tabId, 'detect', undefined);
+                if (page && page.pageType === 'list') { selectedPage = page; showPage(page); }
+              } catch (_) { /* 下一条会重新检测 */ }
+              hint(`第${record.rowNumber}行谈话时间冲突，已跳过；继续下一条`);
+            } else {
+              record.skipped = '时间冲突，未返回列表';
+              halted = true;
+              hint('谈话时间冲突，但未能自动点“取消”返回列表。已停止，请手动返回列表后重新开始');
+            }
           } else if (outcome === 'rejected') {
             record.runtimeErrors.push('学校拒绝提交');
             resultLine(record, '提交失败：学校拒绝');
@@ -1309,6 +1406,7 @@
       elements[id] = shadow.getElementById(id);
     }
     bind('download-template', 'click', downloadTemplate);
+    bind('download-errors', 'click', downloadErrors);
     bind('refresh-page', 'click', refreshPage);
     bind('pick-excel', 'click', () => { if (canImport()) elements['excel-input']?.click(); });
     bind('excel-input', 'change', importExcel);

@@ -104,6 +104,7 @@
 #l543-panel .strict-images-check:has(input:disabled) { opacity: .48; cursor: not-allowed; }
 #l543-panel .summary-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 6px 8px; border-radius: 5px; background: #f5f7fb; color: #53627a; }
 #l543-panel .summary-strip strong { color: var(--l543-text); font-variant-numeric: tabular-nums; }
+#l543-panel .summary-strip #download-errors { margin-left: auto; flex: 0 0 auto; }
 #l543-panel #ready-count { color: #237044; }
 #l543-panel #error-count { color: #b43b36; }
 #l543-panel .preview-scroll { max-width: 100%; max-height: 180px; margin-top: 6px; overflow: auto; border: 1px solid var(--l543-border); border-radius: 5px; overscroll-behavior: contain; scrollbar-width: thin; }

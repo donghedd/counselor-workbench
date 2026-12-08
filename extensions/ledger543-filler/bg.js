@@ -4,11 +4,15 @@
 globalThis.window = globalThis;
 importScripts('pageops.js');
 
-const OPERATIONS = new Set(['detect', 'clickAdd', 'preflightStudent', 'fill', 'fillDorm', 'fillFamily', 'submit', 'readResult', 'diagnose', 'structure', 'switchLedger', 'optionsOf', 'dormSample', 'dormState', 'setSendType', 'sendTypeRect', 'debugSelects']);
+const OPERATIONS = new Set(['detect', 'clickAdd', 'preflightStudent', 'fill', 'fillDorm', 'fillFamily', 'submit', 'cancelForm', 'readResult', 'diagnose', 'structure', 'switchLedger', 'optionsOf', 'dormSample', 'dormState', 'setSendType', 'sendTypeRect', 'debugSelects']);
 const isSchoolURL = value => {
   try { return new URL(value).origin === 'https://me.swpu.edu.cn'; }
   catch (_) { return false; }
 };
+// 所有附件都走「另存为」，由用户自己选保存地址。
+const downloadDataUrl = (filename, url) => chrome.downloads.download({
+  url, filename, saveAs: true, conflictAction: 'overwrite'
+});
 
 // No business state lives here: forward only to the tab that owns the panel.
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
@@ -34,12 +38,30 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
           bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
         }
         const url = 'data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,' + btoa(bin);
-        await chrome.downloads.download({
-          url,
-          filename: String(message.filename || '543台账模板.xlsx'),
-          saveAs: true,
-          conflictAction: 'overwrite'
-        });
+        await downloadDataUrl(String(message.filename || '543台账模板.xlsx'), url);
+        respond({ ok: true });
+      } catch (error) {
+        const text = String(error?.message || error);
+        respond({ ok: false, cancelled: /cancel/i.test(text), error: text });
+      }
+    })();
+    return true;
+  }
+  // 预检错误清单：内容脚本生成 xlsx 字节，后台校验后弹「另存为」。
+  if (message?.type === 'l543:save-errors') {
+    if (sender.id !== chrome.runtime.id || !isSchoolURL(sender.url)) {
+      respond({ ok: false, reason: 'INVALID_REQUEST' });
+      return false;
+    }
+    (async () => {
+      try {
+        const filename = String(message.filename || '');
+        if (!/^543台账-[^\\/:*?"<>|\r\n]{1,24}-预检错误\.xlsx$/.test(filename)) throw new Error('BAD_FILENAME');
+        const value = String(message.base64 || '');
+        if (!/^[A-Za-z0-9+/]+={0,2}$/.test(value) || value.length > 2 * 1024 * 1024) throw new Error('BAD_DATA');
+        const binary = atob(value);
+        if (binary.length < 100 || binary.length > 1024 * 1024 || binary.slice(0, 2) !== 'PK') throw new Error('BAD_DATA');
+        await downloadDataUrl(filename, 'data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,' + value);
         respond({ ok: true });
       } catch (error) {
         const text = String(error?.message || error);

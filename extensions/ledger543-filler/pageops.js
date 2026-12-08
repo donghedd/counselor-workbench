@@ -451,11 +451,16 @@
         await new Promise(resolve => setTimeout(resolve, Math.min(100, deadline - Date.now())));
       }
     }
+    // 只认这一条固定拒绝文案（标题「操作失败」和正文可能分处两个节点，
+    // 所以不要求同时出现），避免把表单正文里的普通文字当成弹层。
+    const conflictPrompt = value => /时间冲突/.test(value) && /无法提交|已存在与本次谈话/.test(value);
     function dialogPrompts() {
       const kind = node => {
         const value = text(node.textContent).trim();
         if (/^提交之后不可编辑，是否提交[？?]$/.test(value)) return "confirm";
         if (/^操作成功[！!]?$/.test(value)) return "success";
+        // 时间冲突：先点「确定」关掉这条提示，再由面板点「取消」回列表继续下一条。
+        if (conflictPrompt(value)) return "conflict";
         return "";
       };
       const candidates = Array.from(document.querySelectorAll("body *")).filter(node => visible(node) && kind(node));
@@ -472,6 +477,9 @@
         const pool = actionable.length ? actionable : nodes;
         return pool.filter(node => !pool.some(child => child !== node && node.contains(child)));
       };
+      const inside = targets(prompt);
+      // 整层弹窗被当成提示节点时，「确定」就在它内部，优先用这一颗。
+      if (inside.length === 1) return { button: inside[0], depth: 0 };
       let ancestor = prompt.parentElement;
       for (let depth = 1; ancestor && depth <= 8; depth += 1, ancestor = ancestor.parentElement) {
         const button = targets(ancestor)[0];
@@ -1499,6 +1507,34 @@
         return fail("OPERATION_FAILED", { step, errorName: name });
       }
     }
+    // 时间冲突后回列表：提示被点「确定」关掉后由面板调用，点学校表单的「取消」。
+    // 只读定位按钮，不写任何表单；清掉本次提交门闩，让下一条能正常提交。
+    async function cancelForm() {
+      if (pageType() !== "form") return { ok: false, cancelled: false, reason: "NOT_FORM" };
+      const usable = node => node && visible(node) && !node.disabled && !node.matches(":disabled") &&
+        node.getAttribute("aria-disabled") !== "true";
+      const label = node => compact(node.tagName === "INPUT" ? node.value : node.textContent);
+      // 排除日期面板和弹层里的「取消」，只认表单自身的按钮。
+      const inPopup = node => Boolean(node.closest(".layui-laydate,.laydate-main-list,.layui-layer"));
+      const nodes = Array.from(document.querySelectorAll("button,a,input[type='button'],input[type='submit'],[role='button'],[onclick]"))
+        .filter(node => usable(node) && !inPopup(node) && label(node) === "取消");
+      const unique = nodes.filter(node => !nodes.some(other => other !== node && node.contains(other)));
+      if (unique.length !== 1) return { ok: false, cancelled: false, reason: unique.length ? "AMBIGUOUS" : "NOT_FOUND" };
+      const root = document.documentElement;
+      const beforeURL = location.href;
+      unique[0].click();
+      // 同一文档内返回列表时门闩仍在，必须清掉，否则下一条会被判成 ALREADY_SUBMITTED。
+      if (root.dataset.ledger543Submit) delete root.dataset.ledger543Submit;
+      const deadline = Date.now() + 6000;
+      while (Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 150));
+        if (document.documentElement !== root || location.href !== beforeURL || pageType() !== "form") {
+          return { ok: true, cancelled: true };
+        }
+      }
+      return { ok: false, cancelled: false, reason: "NO_CHANGE" };
+    }
+
     function submit() {
       let dialog = "none";
       const unknown = reason => ({ ok: false, kind: "unknown", proof: { dialog }, reason });
@@ -1530,6 +1566,10 @@
         let confirmAttempted = false;
         let clickPending = false;
         let dialogActive = true;
+        let conflictAt = 0;
+        let conflictAttempts = 0;
+        let conflictClickAt = 0;
+        let rejectedAt = 0;
         const startedAt = Date.now();
         const confirmDeadline = startedAt + 10000;
         const dialogDeadline = Date.now() + 150000;
@@ -1558,7 +1598,7 @@
           root.dataset.ledger543Submit = result.kind;
           clearTimeout(timer);
           // The best-effort dialog task deliberately outlives the returned result.
-          if (result.kind === "rejected") stopDialogs();
+          if (result.kind === "rejected" || result.kind === "time_conflict") stopDialogs();
           if (window.fetch === wrappedFetch) window.fetch = originalFetch;
           if (proto && proto.open === wrappedOpen) proto.open = originalOpen;
           if (proto && proto.send === wrappedSend) proto.send = originalSend;
@@ -1567,6 +1607,12 @@
           resolve({ ...result, proof: { ...actual, ...result.proof, dialog } });
         }
         const committed = () => ({ ok: true, kind: "committed", awaitList: true, proof: { ...actual, dialog } });
+        // 学校明确因时间冲突拒收：未写入任何记录，面板据此跳过该条并继续。
+        const conflictResult = () => {
+          stopDialogs();
+          dialog = "conflict_closed";
+          return { ok: false, kind: "time_conflict", reason: "TIME_CONFLICT", proof: { ...actual, dialog } };
+        };
         const documentChanged = () => document.documentElement !== root || window.location.href !== initialURL ||
           Boolean(initialDocKey && root.dataset.ledger543DocKey !== initialDocKey);
         function stopDialogs() {
@@ -1579,6 +1625,7 @@
         }
         function leaving() {
           if (settled) return;
+          if (conflictAt) return finish(conflictResult());
           if (networkRejected) return finish({ ok: false, kind: "rejected", proof: { dialog }, reason: "REJECTED" });
           if (successClicked) {
             stopDialogs();
@@ -1615,6 +1662,30 @@
               }
               return;
             }
+            const conflict = active.find(prompt => prompt.kind === "conflict");
+            if (conflict) {
+              if (!conflictAt) { conflictAt = Date.now(); dialog = "conflict_seen"; }
+              // 识别到就先点「确定」把提示关掉；关掉后再由面板点「取消」回列表。
+              const retryReady = !conflictAttempts || Date.now() - conflictClickAt >= 1500;
+              if (retryReady && !clickPending) {
+                const target = conflictAttempts < 3 ? promptButton(conflict.node) : null;
+                if (target) {
+                  conflictAttempts += 1;
+                  conflictClickAt = Date.now();
+                  clickPending = true;
+                  void clickPrompt(conflict.node, target.button)
+                    .then(gone => { if (gone) finish(conflictResult()); }, () => pendingRequestFailure("DIALOG_FAILED"))
+                    .finally(() => { clickPending = false; tick(); });
+                } else if (conflictAttempts >= 3 || Date.now() - conflictAt >= 3000) {
+                  // 点三次仍关不掉、或压根找不到「确定」：按时间冲突收尾，
+                  // 交给面板点「取消」；取消不成会停批并提示手动处理。
+                  finish(conflictResult());
+                }
+              }
+            } else if (conflictAt) {
+              // 已被点掉或自行消失，同样按时间冲突收尾。
+              finish(conflictResult());
+            }
             // Unrelated/ambiguous layers are never clicked and are not network proof.
             const layer = active.length === 1 && active[0].kind !== "other" ? active[0] : null;
             if (layer?.kind === "confirm" && Date.now() <= confirmDeadline && !confirmAttempted && !clickPending && !clickedConfirm.has(layer.container)) {
@@ -1639,8 +1710,10 @@
               }
             }
             if (!settled) {
-              if (networkRejected) {
-                finish({ ok: false, kind: "rejected", proof: { dialog }, reason: "REJECTED" });
+              if (networkRejected && !conflictAt) {
+                // 拒绝响应与提示弹层几乎同时到达：留 1.5 秒给弹层渲染，
+                // 认出时间冲突就按跳过处理，否则仍是「学校拒绝」。
+                if (Date.now() - rejectedAt >= 1500) finish({ ok: false, kind: "rejected", proof: { dialog }, reason: "REJECTED" });
               } else if (successClicked) {
                 dialog = "success_clicked";
                 finish(committed());
@@ -1676,7 +1749,7 @@
                 !data || typeof data !== "object") return pendingRequestFailure("BAD_RESPONSE");
             const yes = data.isok === true || data.isok === 1 || data.isok === "true" || data.isok === "1";
             const no = data.isok === false || data.isok === 0 || data.isok === "false" || data.isok === "0";
-            if (no) { networkRejected = true; tick(); return; }
+            if (no) { networkRejected = true; rejectedAt = Date.now(); tick(); return; }
             if (!yes) return pendingRequestFailure("BAD_RESPONSE");
             if (req.stage === "imgpost") {
               for (const key of ["activityID", "customguid"]) if (key in req.fields) actual[key] = req.fields[key];
@@ -1769,8 +1842,9 @@
     }
 
     try {
-      if (["clickAdd", "fill", "fillDorm", "fillFamily", "submit", "setSendType"].includes(operation) && !renderedLedger()) {
+      if (["clickAdd", "fill", "fillDorm", "fillFamily", "submit", "cancelForm", "setSendType"].includes(operation) && !renderedLedger()) {
         if (operation === "submit") return { ok: false, kind: "unknown", proof: { dialog: "none" }, reason: "PAGE_HIDDEN" };
+        if (operation === "cancelForm") return { ok: false, cancelled: false, reason: "PAGE_HIDDEN" };
         return { ok: false, clicked: false, reason: "PAGE_HIDDEN" };
       }
       switch (operation) {
@@ -1846,6 +1920,7 @@
         case "dormSample": return await dormSample();
         case "dormState": return dormState();
         case "submit": return await submit();
+        case "cancelForm": return await cancelForm();
         case "readResult": {
           // 仅检查学校提示容器的完整固定成功提示，不读取学生表格或返回提示文本。
           const messages = new Set(["提交成功", "提交成功！", "提交成功!", "保存成功", "保存成功！", "保存成功!", "操作成功", "操作成功！", "操作成功!"]);
@@ -1864,6 +1939,7 @@
       if (operation === "preflightStudent") return { ok: false, student: null, reason: "BAD_RESPONSE" };
       if (["fill", "fillDorm", "fillFamily"].includes(operation)) return { ok: false, reason, serialized: "" };
       if (operation === "submit") return { ok: false, kind: "unknown", proof: { dialog: "none" }, reason };
+      if (operation === "cancelForm") return { ok: false, cancelled: false, reason };
       if (operation === "readResult") return { success: null };
       if (operation === "clickAdd") return { clicked: false, reason: "not_found" };
       return { ok: false, reason };
@@ -1884,6 +1960,7 @@
     dormSample: () => ({ func: pageOperation, args: ["dormSample", null] }),
     dormState: () => ({ func: pageOperation, args: ["dormState", null] }),
     submit: () => ({ func: pageOperation, args: ["submit", null] }),
+    cancelForm: () => ({ func: pageOperation, args: ["cancelForm", null] }),
     readResult: () => ({ func: pageOperation, args: ["readResult", null] }),
     diagnose: () => ({ func: pageOperation, args: ["diagnose", null] }),
     structure: () => ({ func: pageOperation, args: ["structure", null] }),

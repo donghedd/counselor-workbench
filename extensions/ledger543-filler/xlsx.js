@@ -279,5 +279,123 @@
     }
   }
 
-  window.LedgerXlsx = Object.freeze({ parseXlsx });
+  // Minimal XLSX writer for the "download errors" report. Every cell is an
+  // inline string, so no sharedStrings part is needed and the file can be read
+  // back by parseXlsx (and by Excel/WPS). Entries are stored uncompressed.
+  const SHEET_NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const DOC_REL_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const PKG_REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
+  const CONTENT_NS = 'http://schemas.openxmlformats.org/package/2006/content-types';
+  const XML_HEADER = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+
+  function xmlEscape(value) {
+    return String(value == null ? '' : value)
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+  }
+
+  function columnName(index) {
+    let name = '';
+    for (let number = index + 1; number > 0; number = Math.floor((number - 1) / 26)) {
+      name = String.fromCharCode(65 + ((number - 1) % 26)) + name;
+    }
+    return name;
+  }
+
+  function zipStore(parts) {
+    const encoder = new TextEncoder();
+    const local = [];
+    const central = [];
+    let offset = 0;
+    for (const [name, raw] of parts) {
+      const nameBytes = encoder.encode(name);
+      const size = raw.length;
+      const crc = crc32(raw);
+      const header = new Uint8Array(30);
+      const hview = new DataView(header.buffer);
+      hview.setUint32(0, 0x04034b50, true);
+      hview.setUint16(4, 20, true);
+      hview.setUint16(8, 0, true);            // flags: none, names are ASCII
+      hview.setUint16(10, 0, true);           // method: stored
+      hview.setUint32(14, crc, true);
+      hview.setUint32(18, size, true);
+      hview.setUint32(22, size, true);
+      hview.setUint16(26, nameBytes.length, true);
+      const entry = new Uint8Array(46);
+      const eview = new DataView(entry.buffer);
+      eview.setUint32(0, 0x02014b50, true);
+      eview.setUint16(4, 20, true);
+      eview.setUint16(6, 20, true);
+      eview.setUint16(10, 0, true);
+      eview.setUint32(16, crc, true);
+      eview.setUint32(20, size, true);
+      eview.setUint32(24, size, true);
+      eview.setUint16(28, nameBytes.length, true);
+      eview.setUint32(42, offset, true);
+      local.push(header, nameBytes, raw);
+      central.push(entry, nameBytes);
+      offset += 30 + nameBytes.length + size;
+    }
+    const directorySize = central.reduce((sum, part) => sum + part.length, 0);
+    const end = new Uint8Array(22);
+    const endView = new DataView(end.buffer);
+    endView.setUint32(0, 0x06054b50, true);
+    endView.setUint16(8, parts.length, true);
+    endView.setUint16(10, parts.length, true);
+    endView.setUint32(12, directorySize, true);
+    endView.setUint32(16, offset, true);
+    const chunks = [...local, ...central, end];
+    const output = new Uint8Array(chunks.reduce((sum, part) => sum + part.length, 0));
+    let at = 0;
+    for (const chunk of chunks) { output.set(chunk, at); at += chunk.length; }
+    return output;
+  }
+
+  function buildXlsx(rows) {
+    if (!Array.isArray(rows) || !rows.length || rows.length > MAX_CELLS) throw new Error('INVALID_REPORT');
+    let total = 0;
+    for (const row of rows) {
+      if (!Array.isArray(row) || row.length > 64) throw new Error('INVALID_REPORT');
+      for (const value of row) {
+        total += String(value == null ? '' : value).length;
+        if (total > 4 * 1024 * 1024) throw new Error('INVALID_REPORT');
+      }
+    }
+    let sheet = XML_HEADER + `<worksheet xmlns="${SHEET_NS}"><sheetData>`;
+    rows.forEach((row, rowIndex) => {
+      sheet += `<row r="${rowIndex + 1}">`;
+      row.forEach((value, columnIndex) => {
+        sheet += `<c r="${columnName(columnIndex)}${rowIndex + 1}" t="inlineStr">` +
+          `<is><t xml:space="preserve">${xmlEscape(value)}</t></is></c>`;
+      });
+      sheet += '</row>';
+    });
+    sheet += '</sheetData></worksheet>';
+    const encoder = new TextEncoder();
+    const parts = [
+      ['[Content_Types].xml', encoder.encode(XML_HEADER +
+        `<Types xmlns="${CONTENT_NS}">` +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+        '<Default Extension="xml" ContentType="application/xml"/>' +
+        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+        '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+        '</Types>')],
+      ['_rels/.rels', encoder.encode(XML_HEADER +
+        `<Relationships xmlns="${PKG_REL_NS}">` +
+        `<Relationship Id="rId1" Type="${DOC_REL_NS}/officeDocument" Target="xl/workbook.xml"/>` +
+        '</Relationships>')],
+      ['xl/workbook.xml', encoder.encode(XML_HEADER +
+        `<workbook xmlns="${SHEET_NS}" xmlns:r="${DOC_REL_NS}">` +
+        '<sheets><sheet name="预检错误" sheetId="1" r:id="rId1"/></sheets></workbook>')],
+      ['xl/_rels/workbook.xml.rels', encoder.encode(XML_HEADER +
+        `<Relationships xmlns="${PKG_REL_NS}">` +
+        `<Relationship Id="rId1" Type="${DOC_REL_NS}/worksheet" Target="worksheets/sheet1.xml"/>` +
+        '</Relationships>')],
+      ['xl/worksheets/sheet1.xml', encoder.encode(sheet)]
+    ];
+    return zipStore(parts);
+  }
+
+  window.LedgerXlsx = Object.freeze({ parseXlsx, buildXlsx });
 }());
