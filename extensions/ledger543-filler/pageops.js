@@ -14,6 +14,14 @@
       "TimeStr", "Address", "selectX_HeartTopic", "HeartContent", "upload"];
     const text = value => value == null ? "" : String(value);
     const compact = value => text(value).replace(/\s/g, "");
+    // 学校静态脚本把 Array.prototype.find 改写为 find(prop, val) 语义（返回数组），
+    // 注入主世界后原生 .find 不可用，统一改用本地 first()。
+    const first = (list, predicate) => {
+      for (let index = 0; index < list.length; index += 1) {
+        if (predicate(list[index], index)) return list[index];
+      }
+      return undefined;
+    };
     const element = id => document.getElementById(id);
     const pageName = () => location.pathname.split("/").filter(Boolean).pop() || "";
     const pageType = () => ({ HeartAdd: "form", DormitoryAdd: "form", FamilyAdd: "form", ContactAdd: "form",
@@ -114,7 +122,7 @@
         const selected = items.map(item => {
           if (item && typeof item === "object" && typeof item.name === "string") return compact(item.name);
           const id = item && typeof item === "object" ? item.value : item;
-          const option = options.find(candidate => text(candidate.value) === text(id));
+          const option = first(options, candidate => text(candidate.value) === text(id));
           return option ? compact(option.name) : /[\u3400-\u9fff]/.test(text(id)) ? compact(id) : null;
         });
         return selected.includes(null) ? null : selected;
@@ -190,7 +198,7 @@
       if (!container || names.some(name => !name || ["全选", "清空"].includes(name))) throw new Error("TOPIC_FAILED");
       document.documentElement.dataset.ledger543TopicUi = JSON.stringify({ dropdownOpened: false, optionCount: 0, sample: [] });
       const clickOpen = () => {
-        const widget = Array.from(container.querySelectorAll(".xm-select,xm-select")).find(visible);
+        const widget = first(Array.from(container.querySelectorAll(".xm-select,xm-select")), visible);
         (widget || container).click();
       };
       try {
@@ -458,6 +466,8 @@
       const kind = node => {
         const value = text(node.textContent).trim();
         if (/^提交之后不可编辑，是否提交[？?]$/.test(value)) return "confirm";
+        // 点掉第一种确认后，学校会再问一次是否确认保存；不点掉就不会继续上传图片和提交数据。
+        if (/^提示：如果需要上传文件，请记得点击["“”]开始上传["“”]按钮。是否确认保存[？?]$/.test(value)) return "save";
         if (/^操作成功[！!]?$/.test(value)) return "success";
         // 时间冲突：先点「确定」关掉这条提示，再由面板点「取消」回列表继续下一条。
         if (conflictPrompt(value)) return "conflict";
@@ -570,7 +580,7 @@
               if (panel && visible(panel)) candidates.add(panel);
             }
             const panels = Array.from(candidates);
-            return (key ? panels.find(panel => panel.id === `layui-laydate${key}`) : null) || (panels.length === 1 ? panels[0] : null);
+            return (key ? first(panels, panel => panel.id === `layui-laydate${key}`) : null) || (panels.length === 1 ? panels[0] : null);
           };
           if (!findPanel() && typeof sendTime.click === "function") sendTime.click();
           await new Promise(resolve => setTimeout(resolve, 300));
@@ -673,7 +683,7 @@
         const match = /(?:[A-Za-z_$][\w$]*\.)*[A-Za-z_$][\w$]*(?=\s*\()/.exec(text(value));
         return match ? short(`${match[0]}(…)`) : "";
       };
-      const add = Array.from(document.querySelectorAll("a,button,input,[onclick]")).find(node => {
+      const add = first(Array.from(document.querySelectorAll("a,button,input,[onclick]")), node => {
         if (node.closest("#studeltidListtwo")) return false;
         const label = compact(node.tagName === "INPUT" ? node.value : node.textContent);
         return /^(添加学生|新增学生|选择学生|添加谈话学生)$/.test(label) || /(?:add|select).*student/i.test(node.getAttribute("onclick") || "");
@@ -787,7 +797,7 @@
             const value = instance.getValue();
             const selected = Array.isArray(value) ? value : typeof value === "string" ? value.split(/[,，;；]/).filter(Boolean) : value == null ? [] : [value];
             const names = selected.map(item => item && typeof item === "object" && typeof item.name === "string" ? item.name.trim()
-              : text(options.find(option => text(option.value) === text(item && typeof item === "object" ? item.value : item))?.name).trim()).filter(Boolean);
+              : text(first(options, option => text(option.value) === text(item && typeof item === "object" ? item.value : item))?.name).trim()).filter(Boolean);
             return { id, api: true, selected: [...new Set(names)], options: options.length, sample: options.slice(0, 5).map(option => text(option.name).trim()) };
           } catch { /* An unreadable instance must not leak its exception or values. */ }
         }
@@ -922,7 +932,7 @@
             const options = ledgerOptions(container);
             const names = selected.map(item => {
               const value = item && typeof item === "object" ? item.value : item;
-              const option = options.find(node => topicValue(node) === text(value));
+              const option = first(options, node => topicValue(node) === text(value));
               return option ? topicLabel(option) : null;
             });
             if (!names.includes(null)) return names;
@@ -933,7 +943,7 @@
     }
     function openLedgerSelect(container, control) {
       if (typeof control?.opened === "function") control.opened();
-      else (Array.from(container.querySelectorAll(".xm-select,xm-select")).find(visible) || container).click();
+      else (first(Array.from(container.querySelectorAll(".xm-select,xm-select")), visible) || container).click();
     }
     function closeLedgerSelect(control) {
       if (typeof control?.closed === "function") control.closed();
@@ -991,7 +1001,7 @@
         const names = new Set(items.map(item => {
           if (item && typeof item === "object" && typeof item.name === "string") return item.name.trim();
           const selectedValue = item && typeof item === "object" ? item.value : item;
-          return text(options.find(option => text(option.value) === text(selectedValue))?.name).trim();
+          return text(first(options, option => text(option.value) === text(selectedValue))?.name).trim();
         }).filter(Boolean));
         return { nonempty: items.length > 0, names };
       };
@@ -1021,7 +1031,7 @@
       const openPanel = async container => {
         let panel = geometricPanel(container);
         if (!panel) {
-          (Array.from(container.querySelectorAll(".xm-select,xm-select")).find(visible) || container).click();
+          (first(Array.from(container.querySelectorAll(".xm-select,xm-select")), visible) || container).click();
           await sleepCheck(400);
           panel = await pollLedger(() => geometricPanel(container), 2000, check);
         }
@@ -1077,7 +1087,7 @@
         if (panel) {
           await pollLedger(() => panelOptions(panel).length, 12000, check);
           const options = panelOptions(panel);
-          const option = options.find(node => topicLabel(node) === "1单元") || options[0];
+          const option = first(options, node => topicLabel(node) === "1单元") || options[0];
           if (!option) return fail("UNIT_NOT_SELECTED");
           await clickOption(unit, panel, option, topicLabel(option));
           if (!await pollLedger(() => selectedNames(unit, panel).size || ledgerOptionSelected(option), 1500, check)) return fail("UNIT_NOT_SELECTED");
@@ -1086,7 +1096,7 @@
           if (!instance) return fail("PANEL_NOT_FOUND");
           const options = apiOptions(instance).filter(option => option.disabled !== true);
           const selected = apiSelection(instance);
-          const option = options.find(option => selected.names.has(text(option.name).trim())) || options[0];
+          const option = first(options, option => selected.names.has(text(option.name).trim())) || options[0];
           if (!option) return fail("UNIT_NOT_SELECTED");
           instance.setValue([option.value]);
           if (!await pollLedger(() => apiSelection(instance).nonempty, 1500, check)) return fail("UNIT_NOT_SELECTED");
@@ -1108,7 +1118,7 @@
         const scrollerFor = () => {
           const candidates = [bedroomPanel, ...bedroomPanel.querySelectorAll("*")].filter(node => visible(node) &&
             node.clientHeight > 0 && node.scrollHeight > node.clientHeight && node.querySelector(".xm-option"));
-          return candidates.find(node => !candidates.some(other => other !== node && node.contains(other)));
+          return first(candidates, node => !candidates.some(other => other !== node && node.contains(other)));
         };
         for (let round = 0; round < 5; round += 1) {
           for (let step = 0; step < 40; step += 1) {
@@ -1405,8 +1415,8 @@
       }
       if (!studentIdMatched) {
       try {
-      const modalSearch = modal => Array.from(modal?.querySelectorAll('button,a,input[type="button"],input[type="submit"],[role="button"]') || [])
-        .filter(visible).find(node => text(node.tagName === 'INPUT' ? node.value : node.textContent).trim() === '搜索');
+      const modalSearch = modal => first(Array.from(modal?.querySelectorAll('button,a,input[type="button"],input[type="submit"],[role="button"]') || [])
+        .filter(visible), node => text(node.tagName === 'INPUT' ? node.value : node.textContent).trim() === '搜索');
       const studentModal = () => {
         const candidates = Array.from(document.querySelectorAll('.layui-layer,[role="dialog"],.modal')).filter(node => visible(node) &&
           modalSearch(node) && Array.from(node.querySelectorAll('input:not([type="hidden"]):not([type="button"]):not([type="submit"])')).some(visible));
@@ -1414,7 +1424,7 @@
         return unique.length === 1 ? unique[0] : null;
       };
       const labels = Array.from(document.querySelectorAll('body *')).filter(node => visible(node) && /^联系学生[：:]?$/.test(text(node.textContent).trim()));
-      const caption = labels.find(node => !labels.some(child => child !== node && node.contains(child)));
+      const caption = first(labels, node => !labels.some(child => child !== node && node.contains(child)));
       const captionRect = caption?.getBoundingClientRect();
       const additions = Array.from(document.querySelectorAll('.layui-icon-add-1,[class*="add"],button,a,span,i')).filter(node => visible(node) &&
         (node.matches('.layui-icon-add-1,[class*="add"]') || /^[+＋]$/.test(text(node.textContent).trim())));
@@ -1437,7 +1447,7 @@
         return studentFailure();
       } else {
         const fields = Array.from(modal.querySelectorAll('input:not([type="hidden"]):not([type="button"]):not([type="submit"])')).filter(visible);
-        const search = fields.find(node => /学号|姓名/.test(node.getAttribute('placeholder') || '')) || (fields.length === 1 ? fields[0] : null);
+        const search = first(fields, node => /学号|姓名/.test(node.getAttribute('placeholder') || '')) || (fields.length === 1 ? fields[0] : null);
         if (!search) return studentFailure();
         let row = null;
         for (const mode of ["id", "name"]) {
@@ -1460,7 +1470,7 @@
         studentIdMatched = Boolean(row);
         if (!row) return studentFailure();
         const buttons = Array.from(row.querySelectorAll('button,a,input[type="button"],[role="button"]')).filter(visible);
-        const choose = buttons.find(node => text(node.tagName === 'INPUT' ? node.value : node.textContent).trim() === '选择') || buttons[0];
+        const choose = first(buttons, node => text(node.tagName === 'INPUT' ? node.value : node.textContent).trim() === '选择') || buttons[0];
         if (!choose || typeof choose.click !== 'function') return studentFailure();
         const inForm = () => {
           let scope = element('studeltidListtwo');
@@ -1564,6 +1574,7 @@
         let confirmClicked = false;
         let successAttempted = false;
         let confirmAttempted = false;
+        let saveAttempts = 0;
         let clickPending = false;
         let dialogActive = true;
         let conflictAt = 0;
@@ -1662,7 +1673,7 @@
               }
               return;
             }
-            const conflict = active.find(prompt => prompt.kind === "conflict");
+            const conflict = first(active, prompt => prompt.kind === "conflict");
             if (conflict) {
               if (!conflictAt) { conflictAt = Date.now(); dialog = "conflict_seen"; }
               // 识别到就先点「确定」把提示关掉；关掉后再由面板点「取消」回列表。
@@ -1696,6 +1707,16 @@
                 confirmAttempted = true;
                 clickPending = true;
                 void clickPrompt(layer.node, target.button).then(gone => { confirmClicked = gone; dialog = gone ? "confirm_clicked" : "confirm_seen"; }, () => pendingRequestFailure("DIALOG_FAILED"))
+                  .finally(() => { clickPending = false; tick(); });
+              }
+            } else if (layer?.kind === "save" && saveAttempts < 3 && !clickPending) {
+              // 「提示：如果需要上传文件…是否确认保存？」：点掉它才会继续上传并真正提交。
+              dialog = "save_seen";
+              const target = promptButton(layer.node);
+              if (target) {
+                saveAttempts += 1;
+                clickPending = true;
+                void clickPrompt(layer.node, target.button).then(gone => { dialog = gone ? "save_clicked" : "save_seen"; }, () => pendingRequestFailure("DIALOG_FAILED"))
                   .finally(() => { clickPending = false; tick(); });
               }
             } else if (layer?.kind === "success" && !successAttempted && !clickPending && !clickedSuccess.has(layer.container)) {

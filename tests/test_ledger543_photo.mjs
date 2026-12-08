@@ -57,7 +57,22 @@ const counts = (ready, errors) => {
 
 check('talk accepts 18:54 and non-grid end', () => { load(); assert.equal(api.records[0].errors.length, 0); });
 check('family accepts 18:54 without changing time', () => { load('family'); assert.equal(api.records[0].errors.length, 0); assert.equal(api.records[0].time, '18:54'); });
-check('family seconds format remains unchanged', () => { load('family', [rows.family.with(5, '18:54:01')]); assert.match(api.records[0].errors.join(), /秒必须为00/); });
+check('family ignores seconds instead of rejecting them', () => {
+  load('family', [rows.family.with(5, '18:54:01')]);
+  assert.equal(api.records[0].errors.length, 0, api.records[0].errors.join('；')); assert.equal(api.records[0].time, '18:54');
+  load('family', [rows.family.with(5, '18:54:00')]);
+  assert.equal(api.records[0].errors.length, 0); assert.equal(api.records[0].time, '18:54');
+});
+check('dates accept slash form and normalize to YYYY-MM-DD', () => {
+  load('family', [rows.family.with(4, '2026/1/1')]);
+  assert.equal(api.records[0].errors.length, 0); assert.equal(api.records[0].date, '2026-01-01');
+  load('talk', [rows.talk.with(4, '2026/11/30')]);
+  assert.equal(api.records[0].errors.length, 0); assert.equal(api.records[0].date, '2026-11-30');
+});
+check('invalid slash dates still fail', () => {
+  load('family', [rows.family.with(4, '2026/13/1')]);
+  assert.match(api.records[0].errors.join(), /必须是合法的日期/);
+});
 check('dorm rejects 18:54 in preview', () => { load('dorm'); images(file('001.png')); counts(0, 1); assert.match(api.records[0].errors.join(), /5的倍数/); });
 check('dorm accepts 18:55', () => { load('dorm', [rows.dorm.with(4, '18:55')]); images(file('001.png')); counts(1, 0); });
 check('unselected photos remain pending, not errors', () => { load(); counts(0, 0); assert.equal(api.records[0].pending.length, 1); });

@@ -199,16 +199,29 @@ test('host style mutations are ignored and hidden-frame document observers are d
 
 test('background visibility conservatively latches batch stop without changing open preference', async () => {
   const f = await fixture(route('HeartAdd')); f.api.run();
-  f.window.document.visibilityState = 'hidden'; f.tick();
+  f.window.document.visibilityState = 'hidden';
+  // 防抖：iframe 换页会短暂既不可见也不在台账列表里，需连续多次才算真的离开
+  for (let index = 0; index < 4; index += 1) f.tick();
   assert(f.api.stopped); assert(f.api.open); assert.equal(f.api.host.style.display, 'none');
   f.window.document.visibilityState = 'visible'; f.tick();
   assert(f.api.stopped); assert.notEqual(f.api.host.style.display, 'none'); assert.equal(f.writes.length, 0);
 });
 
+test('a visibility flicker shorter than the debounce does not stop the batch', async () => {
+  const f = await fixture(); const inner = frame(f.window, route('HeartAdd'));
+  f.mutate(); await f.settle(); f.api.run();
+  inner.element.hidden = true;
+  for (let index = 0; index < 3; index += 1) f.tick();
+  assert.equal(f.api.stopped, false);
+  inner.element.hidden = false; f.tick();
+  assert.equal(f.api.stopped, false); assert(f.api.running); assert(f.api.visible);
+});
+
 test('leaving during a batch latches stop; returning cannot restart or dispatch writes', async () => {
   const f = await fixture(); const inner = frame(f.window, route('HeartAdd'));
   f.mutate(); await f.settle(); f.api.run();
-  inner.element.hidden = true; f.mutate();
+  inner.element.hidden = true;
+  for (let index = 0; index < 4; index += 1) f.tick();
   assert(f.api.stopped); assert.equal(f.api.host.style.display, 'none');
   inner.element.hidden = false; f.mutate();
   assert(f.api.stopped); assert(f.api.running);
@@ -232,7 +245,8 @@ test('page operations reject hidden targets even when another ledger remains vis
 test('hiding the running frame stops the batch even if a second concrete ledger is visible', async () => {
   const f = await fixture(); const original = frame(f.window, route('HeartAdd'));
   f.mutate(); await f.settle(); f.api.run();
-  frame(f.window, route('DormitoryList')); original.element.hidden = true; f.mutate();
+  frame(f.window, route('DormitoryList')); original.element.hidden = true;
+  for (let index = 0; index < 4; index += 1) f.tick();
   assert(f.api.visible); assert(f.api.stopped);
   await assert.rejects(f.api.inject(1, 'submit'), /已离开台账/);
   assert.equal(f.messages.filter(message => message.type === 'l543:exec').length, 0);

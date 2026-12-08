@@ -40,7 +40,7 @@
   const TOPICS = new Set(['思想引领', '校园安全', '学业指导', '生涯规划', '心理健康', '资助帮扶']);
   const STORAGE_KEY = 'ledger543.submitted';
   const LAST_SUBMIT_KEY = 'l543.lastSubmitAt';
-  const SUBMIT_INTERVAL = 15000;
+  const SUBMIT_INTERVAL = 10000;
   let lastSubmitAt = 0;
   const MAX_EXCEL = 8 * 1024 * 1024;
   const MAX_PHOTO = 10 * 1024 * 1024;
@@ -467,6 +467,24 @@
     return day <= [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
   }
 
+  // 日期输入同时接受 2026-01-01 与 2026/1/1 这类写法，内部统一成 YYYY-MM-DD。
+  function normalizeDate(value) {
+    const match = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(text(value).trim());
+    if (!match) return null;
+    const iso = `${match[1]}-${String(Number(match[2])).padStart(2, '0')}-${String(Number(match[3])).padStart(2, '0')}`;
+    return validDate(iso) ? iso : null;
+  }
+
+  // 时间输入同时接受 16:05 与 16:05:00 / 16:05:30，秒一律忽略，内部统一成 HH:MM。
+  function normalizeTime(value) {
+    const match = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(text(value).trim());
+    if (!match) return null;
+    const hour = Number(match[1]);
+    if (hour > 23 || Number(match[2]) > 59) return null;
+    if (match[3] !== undefined && Number(match[3]) > 59) return null;
+    return `${String(hour).padStart(2, '0')}:${match[2]}`;
+  }
+
   function minutes(value) {
     if (!/^\d{1,2}:\d{2}$/.test(value)) return null;
     const [hour, minute] = value.split(':').map(Number);
@@ -486,10 +504,12 @@
         ledger: activeLedger, rowNumber: index + 2, id: data['记录编号'], type: data['谈话类型'],
         student_ids: activeLedger === 'dorm' ? [] : ids,
         students: activeLedger === 'dorm' ? [] : ids.map((studentId, position) => ({ studentId, name: names[position] || '' })),
-        date: data[dateColumn], startTime: data['开始时间'] || '', endTime: data['结束时间'] || '',
+        date: normalizeDate(data[dateColumn]) || data[dateColumn],
+        startTime: normalizeTime(data['开始时间'] || '') || data['开始时间'] || '',
+        endTime: normalizeTime(data['结束时间'] || '') || data['结束时间'] || '',
         location: data['谈话地点'], topics: split(data['谈话主题']),
         apartment: data['走访公寓'], bedrooms: split(data['走访寝室']),
-        sendType: data['联系方式'], time: text(data['联系时间']).replace(/^(\d{2}:\d{2}):00$/, '$1'),
+        sendType: data['联系方式'], time: normalizeTime(data['联系时间']) || text(data['联系时间']),
         feedback: data['家长反馈'],
         content: data[{ talk: '谈话内容', dorm: '发现问题及开展工作', family: '主要内容' }[activeLedger]], photoGroup: data['照片组'].replace(/\\/g, '/'),
         errors: [], photoErrors: [], runtimeErrors: [], photo: null, ready: false, committed: false, status: ''
@@ -501,12 +521,12 @@
         if (ids.length !== names.length) add('学号与学生姓名数量不一致');
         if (new Set(ids).size !== ids.length) add('学号不得重复');
       }
-      if (record.date && !validDate(record.date)) add(`${dateColumn}必须是合法的YYYY-MM-DD日期`);
+      if (record.date && !validDate(record.date)) add(`${dateColumn}必须是合法的日期（YYYY-MM-DD 或 YYYY/M/D）`);
       else if (record.date > today) add(`${dateColumn}不得晚于今天`);
       if (activeLedger === 'family') {
         if (ids.length !== 1 || names.length !== 1) add('家校联系的学号和学生姓名必须各为1人');
         if (!['电话', '邮件', '面谈', '短信联系'].includes(record.sendType)) add('联系方式只能是 电话/邮件/面谈/短信联系');
-        if (data['联系时间'] && (!/^\d{2}:\d{2}(?::00)?$/.test(data['联系时间']) || minutes(record.time) === null)) add('联系时间必须是合法的HH:MM时间，秒必须为00');
+        if (data['联系时间'] && (!/^\d{1,2}:\d{2}(?::\d{2})?$/.test(data['联系时间']) || minutes(record.time) === null)) add('联系时间必须是合法的 HH:MM 或 HH:MM:SS 时间');
       } else {
         const start = minutes(record.startTime);
         const end = minutes(record.endTime);
@@ -846,6 +866,9 @@
     assertActivity(page, expectedActivity);
     assertLedgerPage(page);
     if (page.pageType === 'list') {
+      // 单独打开标签页时学校的「添加」是 window.location.href 整页跳转，
+      // 会连同面板和已导入的 Excel/照片一起销毁，这里提前拦下并说明正确入口。
+      if (target.frameId === 0) throw new UserError('当前 543 页面是单独打开的标签页：点“添加”会整页跳转，已导入的 Excel 和照片会丢失。请从“办事大厅 →「543」台账”在门户内打开后再填报。');
       const oldKey = target.docKey;
       const added = await operation(tabId, 'clickAdd', undefined, { recovery });
       let lockedFrameId = target.frameId;
@@ -1705,10 +1728,14 @@
     return { visible, documents, ledgerWindows };
   }
 
+  let contextMisses = 0;
   function syncLedgerContext() {
     const { visible, documents, ledgerWindows } = visibleLedgerDocuments();
     ledgerContextVisible = visible;
-    if (running && (!visible || (runningFrameWindow && !ledgerWindows.has(runningFrameWindow)))) {
+    // iframe 内换页有一瞬间既不可见也不在台账列表里，连续多次才算真的离开。
+    const lost = !visible || (runningFrameWindow && !ledgerWindows.has(runningFrameWindow));
+    contextMisses = running && lost ? contextMisses + 1 : 0;
+    if (running && contextMisses >= 4) {
       contextStopped = true;
       stopRequested = true;
       hint('已离开台账页面，填报已停止；返回后请手动重新开始');
