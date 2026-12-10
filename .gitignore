@@ -76,3 +76,7 @@ docs/内部/
 
 # WorkBuddy 本地会话数据（工作日志 / 记忆），只留本机
 .workbuddy/
+
+extensions/careersky-filler/.data/
+.upload-tmp/
+extensions/careersky-filler/localdata/

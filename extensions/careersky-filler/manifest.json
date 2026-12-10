@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "就业网批量助手",
+  "version": "0.2.46",
+  "description": "在就业网页面内以悬浮窗逐学生激活账号、优化并导出简历。",
+  "minimum_chrome_version": "114",
+  "permissions": ["scripting", "storage", "downloads"],
+  "host_permissions": ["https://swpu.careersky.cn/*"],
+  "background": {"service_worker": "bg.js"},
+  "content_scripts": [
+    {
+      "matches": ["https://swpu.careersky.cn/*"],
+      "js": ["panel-content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["panel.html", "panel.css", "runner.js", "schema.js", "xlsx.js", "xlsx-write.js", "template.xlsx", "localdata/*"],
+      "matches": ["https://swpu.careersky.cn/*"]
+    }
+  ]
+}

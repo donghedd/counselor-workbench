@@ -561,10 +561,10 @@ nav .tab.active + .subnav{display:flex}
 .l543-eyebrow{font-size:11px;font-weight:600;letter-spacing:.12em;color:var(--blue)}
 .l543-muted{color:var(--sub);font-size:12px;line-height:1.8}
 #gv-ledger543 .panel{padding:20px;overflow:visible;margin-bottom:16px}
-/* 数字学工 → 人人能讲三分钟：静态说明页，沿用 543 的卡片风格 */
-#gv-everyspeak [hidden]{display:none!important}
-#gv-everyspeak .panel{padding:20px;overflow:visible;margin-bottom:16px}
-#gv-everyspeak .l543-install li{margin-bottom:7px;line-height:1.8}
+/* 插件 → 人人能讲三分钟 / 北森简历：静态说明页，沿用 543 的卡片风格 */
+#gv-everyspeak [hidden],#gv-careersky [hidden]{display:none!important}
+#gv-everyspeak .panel,#gv-careersky .panel{padding:20px;overflow:visible;margin-bottom:16px}
+#gv-everyspeak .l543-install li,#gv-careersky .l543-install li{margin-bottom:7px;line-height:1.8}
 .l543-section{display:flex;align-items:center;gap:10px;margin-bottom:17px}
 .l543-section h3{font-size:14px;font-weight:600}
 .l543-step{display:inline-flex;align-items:center;justify-content:center;flex:none;width:27px;height:27px;border-radius:8px;background:var(--blue-bg);color:var(--blue);font-size:12px;font-weight:700}
@@ -659,13 +659,14 @@ nav .tab.active + .subnav{display:flex}
         <svg viewBox="0 0 24 24"><path d="M21 11.6a8.4 8.4 0 0 1-8.6 8.2c-1.3 0-2.5-.3-3.6-.8L3.2 20l1.1-4.2A8.2 8.2 0 1 1 21 11.6Z"/><path d="M8.4 10.4h.01M12.4 10.4h.01M16.4 10.4h.01"/></svg>
         <span>谈心谈话</span><span class="badge" id="bn-talk">—</span>
       </div>
-      <div class="tab" data-p="grad" data-gnav="ledger543" title="数字学工" style="display:none">
+      <div class="tab" data-p="grad" data-gnav="ledger543" title="插件" style="display:none">
         <svg viewBox="0 0 24 24"><rect x="3.4" y="4.6" width="17.2" height="14.8" rx="2"/><path d="M3.4 9.6h17.2M9 9.6v9.8"/><path d="m12.6 13.6 1.6 1.6 3-3.2"/></svg>
-        <span>数字学工</span>
+        <span>插件</span>
       </div>
       <div class="subnav" id="digital-subnav">
         <span class="subnav-i active" data-dtab="ledger543" onclick="goDigital('ledger543')">543台账</span>
         <span class="subnav-i" data-dtab="everyspeak" onclick="goDigital('everyspeak')">人人能讲三分钟</span>
+        <span class="subnav-i" data-dtab="careersky" onclick="goDigital('careersky')">北森简历</span>
       </div>
       <div class="tab" data-p="grad" data-gnav="study" title="学业">
         <svg viewBox="0 0 24 24"><path d="M12 6.4S9.6 4.4 4 4.4v13.2c5.6 0 8 2 8 2s2.4-2 8-2V4.4c-5.6 0-8 2-8 2Z"/><path d="M12 6.4v13.2"/></svg>
@@ -848,7 +849,7 @@ nav .tab.active + .subnav{display:flex}
 
         <!-- 人人能讲三分钟：只放插件链接与使用教程，不在此发起审批 -->
         <div class="gview" id="gv-everyspeak" style="display:none">
-          <div class="l543-head"><div class="l543-eyebrow">数字学工 · 审批助手</div><h2>人人能讲三分钟</h2></div>
+          <div class="l543-head"><div class="l543-eyebrow">插件 · 审批助手</div><h2>人人能讲三分钟</h2></div>
           <div class="panel">
             <div class="l543-section"><span class="l543-step">01</span><h3>插件链接</h3></div>
             <label class="l543-label" for="esExtPath">扩展文件夹 <span class="l543-muted">（不可修改）</span></label>
@@ -868,6 +869,32 @@ nav .tab.active + .subnav{display:flex}
               <li>在右上角审批面板点「重新检测」。插件会把学校筛选切至「待辅导员审核」并读取待审队列。</li>
               <li>核对数量和材料，再点「启动批量审核」，阅读并确认启动提示。整批审核后待审清空，显示「已完成」。</li>
               <li>插件开始自动审批，直到待审列表清空。</li>
+            </ol>
+          </div>
+        </div>
+
+        <!-- 北森简历：只提供扩展文件夹地址与安装/使用说明，不在此发起任何填报 -->
+        <div class="gview" id="gv-careersky" style="display:none">
+          <div class="l543-head"><div class="l543-eyebrow">插件 · 就业网批量助手</div><h2>北森简历</h2></div>
+          <div class="panel">
+            <div class="l543-section"><span class="l543-step">01</span><h3>插件链接</h3></div>
+            <label class="l543-label" for="csExtPath">扩展文件夹 <span class="l543-muted">（不可修改）</span></label>
+            <div class="l543-path"><input id="csExtPath" type="text" value="__CAREERSKY_EXT__" readonly aria-readonly="true" title="扩展文件夹路径由程序固定，不可修改；请点「复制路径」"><button class="btn" onclick="careerskyCopyPath()">复制路径</button><button class="btn" onclick="careerskyOpenExt()">打开扩展文件夹</button><p id="cs-ext-feedback" class="l543-feedback l543-copy-toast" role="status" aria-live="polite" hidden></p></div>
+            <ol class="l543-install">
+              <li>在 Edge 打开 <code>edge://extensions/</code>。</li>
+              <li>打开「开发人员模式」。</li>
+              <li>点「加载解压缩的扩展」，选择上面的目录。</li>
+              <li>出现「就业网批量助手」卡片即安装成功；插件更新后在卡片点「重新加载」。</li>
+            </ol>
+            <p class="l543-muted">插件随安装包放在 <code>extensions/careersky-filler</code>，但浏览器扩展不会自动装进 Edge，需按上面步骤手动加载一次。完整说明见随包的「就业网批量助手使用说明.md」。</p>
+          </div>
+          <div class="panel">
+            <div class="l543-section"><span class="l543-step">02</span><h3>使用教程</h3></div>
+            <ol class="l543-install">
+              <li>在 Edge 登录页打开 <code>https://swpu.careersky.cn/jixun/Account/signIn</code>（未登录状态）。</li>
+              <li>侧栏点「下载模板」准备 11 列数据并删除示例行；简历文件以完整学号命名，放在同一文件夹。</li>
+              <li>选表格、选简历文件夹，点「预检」；任何一行有错整批不执行。</li>
+              <li>勾选授权声明后点「开始批量审核/填报」；图片验证码与短信验证按侧栏提示人工完成。</li>
             </ol>
           </div>
         </div>
@@ -2493,19 +2520,60 @@ async function everyspeakOpenExt(){
   }catch(e){esNotice(e.message||"打开扩展文件夹失败。",true)}
 }
 
-const GNAV={all:"gv-all",class:"gv-board",committee:"gv-committee",dest:"gv-board",room:"gv-board",waizhu:"gv-waizhu",infomatch:"gv-infomatch",talk:"gv-talk",ledger543:"gv-ledger543",everyspeak:"gv-everyspeak",study:"gv-study"};
+/* ---------- 北森简历：只负责插件路径的复制/打开，不发任何填报请求 ---------- */
+let _csCopyTimer=null;
+function csNotice(msg,error,tone=""){
+  const el=$("#cs-ext-feedback");
+  if(!el)return;
+  el.hidden=false;el.textContent=msg;el.style.color="";
+  el.classList.toggle("error",!!error);
+  el.classList.toggle("success",tone==="success"&&!error);
+  if(tone==="success"){
+    clearTimeout(_csCopyTimer);
+    _csCopyTimer=setTimeout(()=>{
+      if(el.textContent==="复制成功"){el.hidden=true;el.textContent="";el.classList.remove("success","error")}
+    },3000);
+  }
+}
+async function careerskyCopyPath(){
+  if(!EDIT)return;
+  const input=$("#csExtPath");if(!input)return;
+  try{
+    if(!(navigator.clipboard&&navigator.clipboard.writeText))throw new Error("clipboard unavailable");
+    await navigator.clipboard.writeText(input.value);
+    csNotice("复制成功",false,"success");
+  }catch(e){
+    input.focus();input.select();
+    let copied=false;
+    try{copied=!!(document.execCommand&&document.execCommand("copy"))}catch(_){}
+    csNotice(copied?"复制成功":"未能自动复制，已选中路径，请按 Ctrl+C 复制。",false,copied?"success":"");
+  }
+}
+async function careerskyOpenExt(){
+  if(!EDIT)return;
+  const input=$("#csExtPath");if(!input)return;
+  const api=window.pywebview&&window.pywebview.api;
+  if(!api||!api.open_folder){csNotice("打开文件夹需要桌面应用窗口，请复制路径后在文件资源管理器中打开。",false);return}
+  try{
+    const result=await api.open_folder(input.value);
+    if(!result||!result.ok)throw new Error("无法打开扩展文件夹，请确认目录存在。");
+    csNotice("已请求打开扩展文件夹。",false);
+  }catch(e){csNotice(e.message||"打开扩展文件夹失败。",true)}
+}
+
+const GNAV={all:"gv-all",class:"gv-board",committee:"gv-committee",dest:"gv-board",room:"gv-board",waizhu:"gv-waizhu",infomatch:"gv-infomatch",talk:"gv-talk",ledger543:"gv-ledger543",everyspeak:"gv-everyspeak",careersky:"gv-careersky",study:"gv-study"};
 const GNAV_TITLE={class:"班级看板",dest:"去向看板",room:"寝室看板"};
-/* 数字学工：一级 tab 下有「543台账」「人人能讲三分钟」两个二级菜单 */
+/* 插件：一级 tab 下有「543台账」「人人能讲三分钟」「北森简历」三个二级菜单 */
 function goDigital(nav){
   setGradNav(nav);
   try{localStorage.setItem("ldwb_tab","g:"+nav)}catch(e){}
 }
 function setGradNav(nav){
-  if((nav==="ledger543"||nav==="infomatch"||nav==="everyspeak")&&!EDIT)nav="all";
+  if((nav==="ledger543"||nav==="infomatch"||nav==="everyspeak"||nav==="careersky")&&!EDIT)nav="all";
   Object.keys(GNAV).forEach(k=>{const el=$("#"+GNAV[k]);if(el&&GNAV[k]!==GNAV[nav])el.style.display="none"});
   const target=$("#"+GNAV[nav]);if(target)target.style.display="block";
   /* 学业视图不需要毕业班统计卡（人数/考研/保研/外住…），那里已有自己的学业卡片 */
-  const kpiG=$("#kpi-grad");if(kpiG)kpiG.style.display=(nav==="study"||nav==="ledger543"||nav==="infomatch"||nav==="everyspeak")?"none":"";
+  const kpiG=$("#kpi-grad");if(kpiG)kpiG.style.display=(nav==="study"||nav==="ledger543"||nav==="infomatch"||nav==="everyspeak"||nav==="careersky")?"none":"";
   $$("#grad-nav .gn-item").forEach(el=>el.classList.toggle("active",el.dataset.nav===nav));
   $$("#digital-subnav .subnav-i").forEach(el=>el.classList.toggle("active",el.dataset.dtab===nav));
   /* 展示形式沿用上次选择（不在这里重置成胶囊）；寝室视图本身固定按寝室名单，不受影响 */
@@ -4245,12 +4313,13 @@ async function delFollow(sid,code){
 try{
   const _tp=localStorage.getItem("ldwb_tab")||"";
   const _nav=_tp.startsWith("g:")?_tp.slice(2):"";
-  /* 人人能讲三分钟是「数字学工」下的二级菜单，先激活一级 tab 再切过去 */
-  const _key=(_nav==="everyspeak")?"ledger543":_nav;
+  /* 人人能讲三分钟、北森简历是「插件」下的二级菜单，先激活一级 tab 再切过去 */
+  const _key=(_nav==="everyspeak"||_nav==="careersky")?"ledger543":_nav;
   const _tb=_nav?document.querySelector('nav .tab[data-gnav="'+_key+'"]')
            :_tp?document.querySelector('nav .tab[data-p="'+_tp+'"]'):null;
   if(_tb)_tb.click();
   if(_nav==="everyspeak")goDigital("everyspeak");
+  if(_nav==="careersky")goDigital("careersky");
 }catch(e){}
 /* 启动后静默检查一次更新（仅编辑模式，且未设置更新源时静默跳过） */
 if(EDIT)setTimeout(()=>checkUpdate(false),2500);

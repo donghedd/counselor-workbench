@@ -88,7 +88,7 @@ Source: "..\dist\辅导员工作台-v{#AppVersion}\*"; DestDir: "{app}"; \
 Source: "..\dist\辅导员工作台-v{#AppVersion}\data\*"; DestDir: "{app}\data"; \
     Flags: onlyifdoesntexist uninsneveruninstall
 
-; 数字学工的浏览器扩展（543台账填报 / 页面检测 / 人人能讲三分钟）
+; 插件的浏览器扩展（543台账填报 / 页面检测 / 人人能讲三分钟 / 北森简历）
 ; 上面那条主 Source 没有 recursesubdirs，只收录顶层文件，子目录会被整目录漏掉。
 ; 因此这里单独递归复制 extensions/，保证安装后插件文件确实落在 {app}\extensions\ 下。
 ; 注意：扩展只是随包分发，Edge 仍需用户在 edge://extensions/ 手动「加载解压缩的扩展」。

@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>就业网 · 批量助手</title>
+  </head>
+  <body>
+    <main id="cs-root" class="workbench">
+      <header class="masthead">
+        <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
+        <div>
+          <p class="eyebrow">独立侧边栏 / CAREERSKY</p>
+          <h1>就业网 · 批量助手</h1>
+          <p class="masthead-note">逐学生激活账号，优化与导出简历</p>
+        </div>
+      </header>
+
+      <section class="context-card" aria-label="当前处理状态">
+        <div class="section-kicker"><span class="live-dot" aria-hidden="true"></span>当前任务</div>
+        <dl class="context-grid">
+          <div class="context-page">
+            <dt>当前网页</dt>
+            <dd id="cs-page">等待连接就业网</dd>
+          </div>
+          <div>
+            <dt>当前学生</dt>
+            <dd id="cs-student">尚未开始</dd>
+          </div>
+          <div>
+            <dt>当前阶段</dt>
+            <dd id="cs-stage">等待导入</dd>
+          </div>
+        </dl>
+        <p class="context-note">网页跳转时，请保持此侧边栏打开。</p>
+      </section>
+
+      <section class="card import-card" aria-labelledby="import-heading">
+        <div class="section-heading">
+          <h2 id="import-heading">准备资料</h2>
+          <span class="section-meta">01 / 导入与预检</span>
+        </div>
+        <div class="import-step">
+          <span class="step-number" aria-hidden="true">1</span>
+          <div class="step-content template-row">
+            <div><h3>使用标准模板</h3><p>按模板填写 11 列学生信息</p></div>
+            <button id="cs-template" class="button button-small button-outline" type="button">下载模板</button>
+          </div>
+        </div>
+        <div class="import-step">
+          <span class="step-number" aria-hidden="true">2</span>
+          <div class="step-content">
+            <label class="field-label" for="cs-excel">选择 Excel</label>
+            <input id="cs-excel" class="file-input" type="file" accept=".xlsx" aria-describedby="excel-help">
+            <p id="excel-help" class="field-help">仅支持 .xlsx；请勿更改表头。</p>
+          </div>
+        </div>
+        <div class="import-step">
+          <span class="step-number" aria-hidden="true">3</span>
+          <div class="step-content">
+            <label class="field-label" for="cs-resumes">选择简历文件夹</label>
+            <input id="cs-resumes" class="file-input" type="file" webkitdirectory multiple aria-describedby="resumes-help">
+            <p id="resumes-help" class="field-help">文件放在根目录，命名为「学号.doc / .docx / .pdf」。</p>
+          </div>
+        </div>
+        <div class="preflight-box">
+          <p id="cs-import-status" class="import-status" role="status">尚未选择表格与简历</p>
+          <button id="cs-preflight" class="button button-outline button-full" type="button" disabled>预检资料</button>
+          <button id="cs-local-load" class="button button-outline button-full" type="button" hidden>从本机 .data 载入（调试）</button>
+          <ul id="cs-errors" class="error-list" aria-label="预检问题"></ul>
+          <button id="cs-download-errors" class="button button-outline button-full" type="button" hidden>下载错误清单（Excel）</button>
+          <button id="cs-resume" class="button button-outline button-full" type="button" hidden>继续上次中断的批次</button>
+        </div>
+        <details class="import-help">
+          <summary>表格字段与信息填写规则</summary>
+          <div class="details-content">
+            <p><strong>11 列表头</strong><br>学号、姓名、新密码、确认密码、性别、出生日期、专业、移动电话、求职岗位、岗位职责、岗位要求。</p>
+            <p><strong>院系选择顺序</strong><br>本科 → 工学 / 计算机类 → 保留默认年级 → 计算机与软件学院 → 表格中的专业 → 唯一班级。</p>
+            <p>匹配不唯一或资料缺失时，请先处理预检提示。</p>
+          </div>
+        </details>
+      </section>
+
+      <section class="card run-card" aria-labelledby="run-heading">
+        <div class="section-heading">
+          <h2 id="run-heading">批量处理</h2>
+          <span class="section-meta">02 / 授权后开始</span>
+        </div>
+        <label class="check-row authorization" for="cs-authorized">
+          <input id="cs-authorized" type="checkbox">
+          <span>已取得学生授权，允许改密、绑定手机号并上传简历</span>
+        </label>
+        <p class="privacy-note">简历 AI 优化可能上传内容至第三方服务，请确认学生已同意。</p>
+        <div class="action-row">
+          <button id="cs-start" class="button button-primary" type="button" disabled>开始批量处理</button>
+          <button id="cs-stop" class="button button-outline" type="button" disabled>停止</button>
+        </div>
+        <p class="field-help stop-help">点击停止会立即中断批次；已经发出的页面操作可能仍会完成。</p>
+        <div class="progress-heading">
+          <span id="cs-count">已完成 0 / 0</span>
+          <span id="cs-progress-text">尚未开始</span>
+        </div>
+        <progress id="cs-progress" value="0" max="1" aria-label="批量处理进度"></progress>
+        <p id="cs-status" class="run-status" role="status" aria-live="polite">导入表格与简历后预检</p>
+      </section>
+
+      <div id="cs-gate-backdrop" class="gate-backdrop" hidden></div>
+      <section id="cs-captcha-card" class="card human-card" aria-labelledby="captcha-heading" hidden>
+        <div class="human-label"><span aria-hidden="true" class="human-indicator"></span>需要你操作 · 图片验证码</div>
+        <h2 id="captcha-heading">先在网页输入图片验证码</h2>
+        <p>请切换到就业网页，识别并输入图片中的字符。输入完成后，再回到这里确认。</p>
+        <button id="cs-captcha-done" class="button button-human button-full" type="button" disabled>已输入完成</button>
+        <p class="field-help">仅在确认后继续登录；助手不会识别或代填图片验证码。</p>
+      </section>
+
+      <section id="cs-sms-card" class="card human-card" aria-labelledby="sms-heading" hidden>
+        <div class="human-label"><span aria-hidden="true" class="human-indicator"></span>需要你操作 · 短信验证码</div>
+        <h2 id="sms-heading">手动获取验证码后继续</h2>
+        <p>助手仅打开验证对话框。请在网页手动点击「获取验证码」，不会默认发送或自动重发短信。</p>
+        <label class="field-label" for="cs-sms-code">短信验证码</label>
+        <input id="cs-sms-code" class="text-input" type="password" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="sms-help">
+        <label class="check-row reuse-choice" for="cs-sms-reuse">
+          <input id="cs-sms-reuse" type="checkbox">
+          <span>沿用此验证码至失效</span>
+        </label>
+        <p id="sms-help" class="field-help">仅勾选后才跨学生尝试沿用。验证失败即暂停，等待输入新验证码，不会反复重试。</p>
+        <button id="cs-sms-continue" class="button button-human button-full" type="button" disabled>使用验证码继续</button>
+      </section>
+
+      <section class="card results-card" aria-labelledby="results-heading">
+        <div class="section-heading">
+          <h2 id="results-heading">处理结果</h2>
+          <span class="section-meta">03 / 逐学生记录</span>
+        </div>
+        <div class="results-table-wrap">
+          <table class="results-table">
+            <caption class="visually-hidden">各学生的处理阶段与结果代码</caption>
+            <thead><tr><th scope="col">学生</th><th scope="col">阶段</th><th scope="col">结果 / 代码</th></tr></thead>
+            <tbody id="cs-results"></tbody>
+          </table>
+        </div>
+        <p class="result-note">失败或结果不明时保留原阶段与代码，便于核对。</p>
+        <details class="activity-details">
+          <summary>运行日志</summary>
+          <ol id="cs-log" class="activity-log" aria-label="运行日志"></ol>
+        </details>
+        <p class="privacy-footnote">记录仅显示学号、姓名、阶段与安全结果，不显示密码、手机号或简历正文。</p>
+      </section>
+      <footer class="page-footer"><span class="footer-rule" aria-hidden="true"></span>人工确认关键步骤，逐项保留处理结果</footer>
+    </main>
+  </body>
+</html>

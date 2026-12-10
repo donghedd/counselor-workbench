@@ -38,7 +38,7 @@ FILES = [
     "requirements-ledger543.txt",
     # 数字学工的三个浏览器扩展随包分发（安装脚本会递归复制 extensions/ 子目录）
     "extensions/ledger543-filler", "extensions/ledger543-detector",
-    "extensions/everyspeak-approval",
+    "extensions/everyspeak-approval", "extensions/careersky-filler",
     "db_sync.py", "extract.py", "app_paths.py", "init_data.py", "verify.py",
     "version.py", "updater.py", "update.json",
     "template.html", "app.ico", "boot.html",
@@ -49,6 +49,7 @@ FILES = [
     ("docs/543台账插件使用说明.md", "543台账插件使用说明.md"),
     ("docs/543页面检测扩展.md", "543页面检测扩展.md"),
     ("docs/人人能讲3分钟审批插件.md", "人人能讲3分钟审批插件.md"),
+    ("docs/就业网批量助手使用说明.md", "就业网批量助手使用说明.md"),
     "启动编辑模式.bat", "一键更新看板.bat", "同步数据库到看板.bat",
 ]
 EXE_NAMES = ["辅导员工作台.exe"]
@@ -77,14 +78,16 @@ FIRST_RUN = """辅导员工作台 · 首次使用说明
   备份/          建议定期把 data/ 复制到这里
 
 五、注意
-  常规工作台仅在本地运行。菜单「数字学工」下有两个二级页面：
+  常规工作台仅在本地运行。菜单「插件」下有三个二级页面：
     · 543台账：只做模板下载与 Excel/照片检查，不连接学校、不提交记录；
       正式填报用随包的 Edge 扩展 extensions/ledger543-filler。
     · 人人能讲三分钟：只放插件链接与使用教程；
       审批助手扩展在 extensions/everyspeak-approval。
-  两个扩展都随安装包分发，但不会自动装进浏览器：需在 Edge 打开
+    · 北森简历：只放插件链接与使用教程；
+      就业网批量助手扩展在 extensions/careersky-filler。
+  三个扩展都随安装包分发，但不会自动装进浏览器：需在 Edge 打开
   edge://extensions/ → 开发人员模式 → 加载解压缩的扩展，选择对应目录。
-  安装步骤分别见「543台账使用说明.md」「人人能讲3分钟审批插件.md」。
+  安装步骤分别见「543台账使用说明.md」「人人能讲3分钟审批插件.md」「就业网批量助手使用说明.md」。
   data/ledger543/ 仅含本地 Excel 检测快照。
   data/ 与 photos_src/ 含学生个人信息，
   请勿上传到 GitHub、网盘公开链接或任何公网位置。
@@ -126,6 +129,18 @@ def copytree_files(root, dst):
             target.mkdir(parents=True, exist_ok=True)
             for child in ["manifest.json", "bg.js", "content.js", "pageop.js",
                           "panel.css", "panel.html"]:
+                source = os.path.join(src, child)
+                if os.path.isfile(source):
+                    shutil.copy2(source, target / child)
+            ok += 1
+        elif rel == "extensions/careersky-filler" and os.path.isdir(src):
+            # 北森简历：只发运行时必需文件，不带 localdata 样例、测试与本机数据。
+            target = Path(dst) / name
+            target.mkdir(parents=True, exist_ok=True)
+            for child in ["manifest.json", "bg.js", "pageops.js", "panel-content.js",
+                          "panel.html", "panel.css", "xlsx.js", "xlsx-write.js",
+                          "schema.js", "runner.js", "controller.js", "template.xlsx",
+                          "make-template.py"]:
                 source = os.path.join(src, child)
                 if os.path.isfile(source):
                     shutil.copy2(source, target / child)
