@@ -196,7 +196,6 @@ function hideGates() {
 function waitGate(kind) {
   if (ui.captchaCard) ui.captchaCard.hidden = kind !== 'captcha';
   if (ui.smsCard) ui.smsCard.hidden = kind !== 'sms';
-  if (ui.gateBackdrop) ui.gateBackdrop.hidden = false;
   if (ui.captchaDone) ui.captchaDone.disabled = kind !== 'captcha';
   if (ui.smsContinue) ui.smsContinue.disabled = kind !== 'sms';
   return new Promise((resolve) => { runtime.gate = resolve; });

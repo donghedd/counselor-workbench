@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "就业网批量助手",
-  "version": "0.2.46",
+  "version": "0.2.47",
   "description": "在就业网页面内以悬浮窗逐学生激活账号、优化并导出简历。",
   "minimum_chrome_version": "114",
   "permissions": ["scripting", "storage", "downloads"],
