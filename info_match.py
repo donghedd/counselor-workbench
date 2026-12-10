@@ -13,7 +13,7 @@
   「网络空间202302」→「网络空间安全2302」，含义是「软件工程23级1班」；
 - 其余列直接取学生主表原值；
 - 是否包含全部同学按**学号集合**判断：重复出现、带班范围外的学号都不算；
-- 有缺人时生成 Sheet2，只含 姓名 / 学号 / 专业 / 班级，按 班级、学号 排序；
+- 有缺人时生成 Sheet2，固定含 姓名 / 学号 / 专业 / 班级，并追加本次「选择信息」勾选的其它列，按 班级、学号 排序；
 - 结果统计同时给出「行」与「人」：**人数一律按学号去重**（重复学号 3 行其实是 1 人）；
   「重复学号」的行数取这些学号在原表里的全部出现行数（含首次），旧字段
   `duplicate` 仍保留「第 2 次起的行数」口径不变，供旧版前端兼容。
@@ -188,6 +188,7 @@ def match_file(fname, data, data_dir, fields=None):
 
     fields 为「选择信息」勾选的列名（默认 姓名/专业/班级）。只保留学生主表里
     真实存在、且不是匹配键「学号」的列；原表已有的列不重复添加。
+    勾选的列同样会补到 Sheet2 的未出现名单里（基础 姓名/学号/专业/班级 始终保留）。
     """
     header, rows = _read_grid(fname, data)
     sid_idx = _find_col(header, SID_ALIASES)
@@ -248,18 +249,27 @@ def match_file(fname, data, data_dir, fields=None):
 
     missing = [roster[s] for s in roster if s not in seen]
     missing.sort(key=lambda x: (x["班级"], x["学号"]))
+    # Sheet2 = 基础识别列 + 本次「选择信息」勾选的其它列（按勾选顺序，去重）。
+    # 基础 4 列始终保留，保证名单可用；勾选的是基础列别名（学生姓名/专业名称等）时不重复添加。
+    s2_header = list(SHEET2_HEADER)
+    for c in wanted:
+        if c in s2_header or c in NAME_ALIASES or c in MAJOR_ALIASES or c in CLASS_ALIASES:
+            continue
+        s2_header.append(c)
+    s2_widths = [14, 18, 22, 24] + [18] * (len(s2_header) - len(SHEET2_HEADER))
+    missing_rows = [[m.get(c, "") for c in s2_header] for m in missing]
     sheets = [{"name": "Sheet1", "header": out_header, "rows": out_rows, "widths": widths}]
     if missing:
-        sheets.append({"name": "Sheet2", "header": SHEET2_HEADER,
-                       "rows": [[m["姓名"], m["学号"], m["专业"], m["班级"]] for m in missing],
-                       "widths": [14, 18, 22, 24]})
+        sheets.append({"name": "Sheet2", "header": s2_header,
+                       "rows": missing_rows, "widths": s2_widths})
     raw = xlsx_io.write_xlsx(sheets)
     return {
         "ok": True,
         "filename": _out_name(fname),
         "data": base64.b64encode(raw).decode("ascii"),
         # Sheet2 名单同时回传一份，供「信息匹配」界面直接预览
-        "missingList": [[m["姓名"], m["学号"], m["专业"], m["班级"]] for m in missing],
+        "missingHeader": s2_header,
+        "missingList": missing_rows,
         "stats": {
             "added": add_cols,
             "selected": wanted,

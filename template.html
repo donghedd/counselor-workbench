@@ -2164,7 +2164,7 @@ function imSetAll(on){$$("#mbody .im-f").forEach(c=>{c.checked=on})}
 function imSetDefault(){$$("#mbody .im-f").forEach(c=>{c.checked=IM_DEFAULT_FIELDS.indexOf(c.value)>=0})}
 function infoMatchFields(){
   $("#mbody").innerHTML='<span class="close" onclick="closeModal()">✕</span><h3>选择信息</h3>'+
-    '<p class="small" style="margin-bottom:8px;color:var(--sub)">勾选的列会补在表格最前面；原表已有的列不会重复添加。默认：姓名 / 专业 / 班级。</p>'+
+    '<p class="small" style="margin-bottom:8px;color:var(--sub)">勾选的列会补在表格最前面，Sheet2 未出现名单也会带上这些列；原表已有的列不会重复添加。默认：姓名 / 专业 / 班级。</p>'+
     imFieldsHtml()+
     '<div class="acts"><button class="btn" onclick="closeModal()">取消</button><button class="btn primary" onclick="imFieldsSave()">确定</button></div>';
   $("#mmask").style.display="block";
@@ -2178,6 +2178,7 @@ function infoMatchRender(){
   const p=$("#im-result-panel");if(!p)return;
   if(!IM_LAST){p.style.display="none";return}
   const s=IM_LAST.stats||{},list=IM_LAST.missingList||[],add=s.added||[];
+  const mh=IM_LAST.missingHeader||["姓名","学号","专业","班级"];
   /* 「人」按学号去重；旧版服务未返回 Persons 字段时退回行数，避免显示 undefined */
   const rowPerson=(n,p)=>String(n||0)+"行/"+String(p==null?(n||0):(p||0))+"人";
   const items=[
@@ -2195,8 +2196,8 @@ function infoMatchRender(){
     h+='<div class="small" style="margin-bottom:6px;color:var(--sub)">Sheet2 预览（共 '+list.length+' 人，按班级、学号排序）：</div>'+
       '<div style="overflow:auto;max-height:320px;border:1px solid var(--line);border-radius:9px">'+
       '<table style="width:100%;border-collapse:collapse;font-size:12.5px"><thead><tr style="background:#f6f8fc">'+
-      ["姓名","学号","专业","班级"].map(t=>'<th style="text-align:left;padding:7px 10px;border-bottom:1px solid var(--line)">'+t+'</th>').join("")+
-      '</tr></thead><tbody>'+list.map(r=>'<tr>'+r.map(c=>'<td style="padding:6px 10px;border-bottom:1px solid #eef1f6">'+esc(String(c))+'</td>').join("")+'</tr>').join("")+
+      mh.map(t=>'<th style="text-align:left;padding:7px 10px;border-bottom:1px solid var(--line)">'+esc(t)+'</th>').join("")+
+      '</tr></thead><tbody>'+list.map(r=>'<tr>'+mh.map((_,i)=>'<td style="padding:6px 10px;border-bottom:1px solid #eef1f6">'+esc(String(r[i]==null?"":r[i]))+'</td>').join("")+'</tr>').join("")+
       '</tbody></table></div>';
   }else{
     h+='<div class="small" style="color:var(--sub)">表格里已包含全部带班同学，未生成 Sheet2。</div>';
